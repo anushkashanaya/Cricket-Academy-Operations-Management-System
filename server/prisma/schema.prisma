@@ -1,0 +1,384 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  COACH
+}
+
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum FollowUpStatus {
+  PENDING
+  CONTACTED
+  RENEWED
+  NOT_RENEWING
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  OTHER
+}
+
+enum SessionStatus {
+  SCHEDULED
+  COMPLETED
+  MISSED
+  RESCHEDULED
+  CANCELLED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum CompensationType {
+  MONTHLY_SALARY
+  PER_SESSION
+}
+
+enum PayrollStatus {
+  DRAFT
+  UNDER_REVIEW
+  APPROVED
+  PAID
+  VOID
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  WHATSAPP
+}
+
+model User {
+  id           String   @id @default(cuid()) @db.VarChar(30)
+  email        String   @unique @db.VarChar(254)
+  passwordHash String   @db.VarChar(255)
+  role         Role
+  status       RecordStatus @default(ACTIVE)
+  coach        Coach?
+  notifications Notification[]
+  auditLogs    AuditLog[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Coach {
+  id             String @id @default(cuid()) @db.VarChar(30)
+  userId         String? @unique @db.VarChar(30)
+  user           User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  firstName      String @db.VarChar(100)
+  lastName       String @db.VarChar(100)
+  phone          String? @db.VarChar(30)
+  status         RecordStatus @default(ACTIVE)
+  batchAssignments BatchCoach[]
+  sessions       Session[]
+  attendance     CoachAttendance[]
+  leaveRequests  LeaveRequest[]
+  rates          CompensationRate[]
+  payrolls       Payroll[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([status])
+}
+
+model Sport {
+  id        String @id @default(cuid()) @db.VarChar(30)
+  name      String @unique @db.VarChar(100)
+  batches   Batch[]
+}
+
+model Batch {
+  id          String @id @default(cuid()) @db.VarChar(30)
+  name        String @db.VarChar(120)
+  sportId     String @db.VarChar(30)
+  sport       Sport @relation(fields: [sportId], references: [id], onDelete: Restrict)
+  status      RecordStatus @default(ACTIVE)
+  assignments BatchCoach[]
+  players     BatchPlayer[]
+  sessions    Session[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@unique([sportId, name])
+  @@index([status])
+}
+
+model BatchCoach {
+  batchId String @db.VarChar(30)
+  coachId String @db.VarChar(30)
+  batch   Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  coach   Coach @relation(fields: [coachId], references: [id], onDelete: Cascade)
+  @@id([batchId, coachId])
+}
+
+model Player {
+  id          String @id @default(cuid()) @db.VarChar(30)
+  firstName   String @db.VarChar(100)
+  lastName    String @db.VarChar(100)
+  dateOfBirth DateTime? @db.Date
+  guardianName String? @db.VarChar(200)
+  phone       String? @db.VarChar(30)
+  email       String? @db.VarChar(254)
+  status      RecordStatus @default(ACTIVE)
+  batches     BatchPlayer[]
+  enrollments Enrollment[]
+  attendance  SessionAttendance[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([lastName, firstName])
+  @@index([status])
+}
+
+model BatchPlayer {
+  batchId String @db.VarChar(30)
+  playerId String @db.VarChar(30)
+  batch   Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  player  Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  joinedAt DateTime @default(now())
+  @@id([batchId, playerId])
+}
+
+model Package {
+  id              String @id @default(cuid()) @db.VarChar(30)
+  name            String @unique @db.VarChar(120)
+  durationDays    Int
+  listPrice       Decimal @db.Decimal(10, 2)
+  status          RecordStatus @default(ACTIVE)
+  enrollments     Enrollment[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Enrollment {
+  id              String @id @default(cuid()) @db.VarChar(30)
+  playerId        String @db.VarChar(30)
+  packageId       String @db.VarChar(30)
+  player          Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  package         Package @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  startsAt        DateTime @db.Date
+  expiresAt       DateTime @db.Date
+  listPrice       Decimal @db.Decimal(10, 2)
+  discountAmount  Decimal @default(0) @db.Decimal(10, 2)
+  billedAmount    Decimal @db.Decimal(10, 2)
+  status          EnrollmentStatus @default(ACTIVE)
+  followUpStatus  FollowUpStatus @default(PENDING)
+  renewedFromId   String? @db.VarChar(30)
+  renewedFrom     Enrollment? @relation("Renewals", fields: [renewedFromId], references: [id], onDelete: SetNull)
+  renewals        Enrollment[] @relation("Renewals")
+  payments        PlayerPayment[]
+  reminders       RenewalReminder[]
+  createdAt       DateTime @default(now())
+  @@index([playerId, status])
+  @@index([status, expiresAt])
+}
+
+model PlayerPayment {
+  id             String @id @default(cuid()) @db.VarChar(30)
+  enrollmentId   String @db.VarChar(30)
+  enrollment     Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  amount         Decimal @db.Decimal(10, 2)
+  method         PaymentMethod
+  reference      String? @db.VarChar(150)
+  idempotencyKey String @unique @db.VarChar(100)
+  paidAt         DateTime @default(now())
+  reversals      PaymentReversal[]
+  @@index([enrollmentId, paidAt])
+}
+
+model PaymentReversal {
+  id          String @id @default(cuid()) @db.VarChar(30)
+  paymentId   String @db.VarChar(30)
+  payment     PlayerPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  amount      Decimal @db.Decimal(10, 2)
+  reason      String @db.VarChar(500)
+  createdById String @db.VarChar(30)
+  createdAt   DateTime @default(now())
+  @@index([paymentId])
+}
+
+model Session {
+  id                String @id @default(cuid()) @db.VarChar(30)
+  batchId           String @db.VarChar(30)
+  coachId           String? @db.VarChar(30)
+  batch             Batch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  coach             Coach? @relation(fields: [coachId], references: [id], onDelete: SetNull)
+  scheduledStart    DateTime
+  scheduledEnd      DateTime
+  actualStart       DateTime?
+  actualEnd         DateTime?
+  status            SessionStatus @default(SCHEDULED)
+  cancellationReason String? @db.VarChar(500)
+  attendance        SessionAttendance[]
+  payrollItems      PayrollItem[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  @@index([coachId, scheduledStart])
+  @@index([batchId, scheduledStart])
+}
+
+model SessionAttendance {
+  sessionId String @db.VarChar(30)
+  playerId  String @db.VarChar(30)
+  session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  player    Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  status    AttendanceStatus
+  note      String? @db.VarChar(500)
+  @@id([sessionId, playerId])
+}
+
+model CoachAttendance {
+  id          String @id @default(cuid()) @db.VarChar(30)
+  coachId     String @db.VarChar(30)
+  coach       Coach @relation(fields: [coachId], references: [id], onDelete: Restrict)
+  checkInAt   DateTime?
+  checkOutAt  DateTime?
+  note        String? @db.VarChar(500)
+  createdAt   DateTime @default(now())
+  @@index([coachId, checkInAt])
+}
+
+model LeaveRequest {
+  id          String @id @default(cuid()) @db.VarChar(30)
+  coachId     String @db.VarChar(30)
+  coach       Coach @relation(fields: [coachId], references: [id], onDelete: Restrict)
+  startsAt    DateTime
+  endsAt      DateTime
+  reason      String @db.VarChar(1000)
+  status      LeaveStatus @default(PENDING)
+  reviewedById String? @db.VarChar(30)
+  reviewedAt  DateTime?
+  reviewNote  String? @db.VarChar(500)
+  createdAt   DateTime @default(now())
+  @@index([coachId, startsAt, endsAt])
+  @@index([status, startsAt])
+}
+
+model CompensationRate {
+  id          String @id @default(cuid()) @db.VarChar(30)
+  coachId     String @db.VarChar(30)
+  coach       Coach @relation(fields: [coachId], references: [id], onDelete: Restrict)
+  type        CompensationType
+  amount      Decimal @db.Decimal(10, 2)
+  effectiveFrom DateTime @db.Date
+  effectiveTo DateTime? @db.Date
+  createdAt   DateTime @default(now())
+  @@index([coachId, effectiveFrom, effectiveTo])
+}
+
+model Payroll {
+  id          String @id @default(cuid()) @db.VarChar(30)
+  coachId     String @db.VarChar(30)
+  coach       Coach @relation(fields: [coachId], references: [id], onDelete: Restrict)
+  type        CompensationType
+  periodStart DateTime @db.Date
+  periodEnd   DateTime @db.Date
+  grossAmount Decimal @db.Decimal(10, 2)
+  adjustments Decimal @default(0) @db.Decimal(10, 2)
+  netAmount   Decimal @db.Decimal(10, 2)
+  status      PayrollStatus @default(DRAFT)
+  snapshot    Json
+  approvedById String? @db.VarChar(30)
+  approvedAt  DateTime?
+  items       PayrollItem[]
+  payments    CoachPayment[]
+  createdAt   DateTime @default(now())
+  @@unique([coachId, type, periodStart, periodEnd])
+  @@index([status, periodStart])
+}
+
+model PayrollItem {
+  id        String @id @default(cuid()) @db.VarChar(30)
+  payrollId String @db.VarChar(30)
+  payroll   Payroll @relation(fields: [payrollId], references: [id], onDelete: Restrict)
+  sessionId String? @db.VarChar(30)
+  session   Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  label     String @db.VarChar(200)
+  amount    Decimal @db.Decimal(10, 2)
+  @@index([sessionId])
+}
+
+model CoachPayment {
+  id        String @id @default(cuid()) @db.VarChar(30)
+  payrollId String @db.VarChar(30)
+  payroll   Payroll @relation(fields: [payrollId], references: [id], onDelete: Restrict)
+  amount    Decimal @db.Decimal(10, 2)
+  method    PaymentMethod
+  reference String? @db.VarChar(150)
+  paidAt    DateTime @default(now())
+  @@index([payrollId, paidAt])
+}
+
+model RenewalReminder {
+  id          String @id @default(cuid()) @db.VarChar(30)
+  enrollmentId String @db.VarChar(30)
+  enrollment  Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  daysBefore  Int
+  channel     NotificationChannel @default(IN_APP)
+  scheduledFor DateTime
+  deliveredAt DateTime?
+  attempts    Int @default(0)
+  lastError   String? @db.VarChar(1000)
+  createdAt   DateTime @default(now())
+  @@unique([enrollmentId, daysBefore, channel])
+  @@index([scheduledFor, deliveredAt])
+}
+
+model Notification {
+  id        String @id @default(cuid()) @db.VarChar(30)
+  userId    String @db.VarChar(30)
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String @db.VarChar(200)
+  body      String @db.VarChar(1000)
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, readAt, createdAt])
+}
+
+model AcademySetting {
+  key       String @id @db.VarChar(100)
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String @id @default(cuid()) @db.VarChar(30)
+  actorId    String? @db.VarChar(30)
+  actor      User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String @db.VarChar(120)
+  entityType String @db.VarChar(100)
+  entityId   String? @db.VarChar(30)
+  details    Json?
+  createdAt  DateTime @default(now())
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+}
