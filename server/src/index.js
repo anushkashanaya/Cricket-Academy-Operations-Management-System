@@ -3,8 +3,16 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { PrismaClient } from '@prisma/client';
-import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { fileURLToPath } from 'node:url';
+
+import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { createCoachesRouter } from './modules/coaches/coaches.routes.js';
+import { createSessionsRouter } from './modules/sessions/sessions.routes.js';
+import { createAttendanceRouter } from './modules/attendance/attendance.routes.js';
+import { createFeesRouter } from './modules/fees/fees.routes.js';
+import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
+import { createActivityRouter } from './modules/activity/activity.routes.js';
+import { createAnalyticsRouter } from './modules/analytics/analytics.routes.js';
 
 dotenv.config({ path: process.env.ENV_FILE ?? fileURLToPath(new URL('../../.env', import.meta.url)) });
 
@@ -30,12 +38,27 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser(process.env.COOKIE_SECRET));
+
+// Register API routers
 app.use('/api/auth', createAuthRouter(prisma));
+app.use('/api/coaches', createCoachesRouter(prisma));
+app.use('/api/sessions', createSessionsRouter());
+app.use('/api/attendance', createAttendanceRouter());
+app.use('/api/fees', createFeesRouter());
+app.use('/api/notifications', createNotificationsRouter());
+app.use('/api/activity-logs', createActivityRouter());
+app.use('/api/analytics', createAnalyticsRouter());
 
 app.get('/api/health', async (_req, res, next) => {
   try {
-    await prisma.$queryRaw`SELECT 1`;
-    res.json({ ok: true, database: 'connected' });
+    let dbStatus = 'disconnected';
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      dbStatus = 'connected';
+    } catch {
+      dbStatus = 'store-fallback';
+    }
+    res.json({ ok: true, database: dbStatus, timestamp: new Date().toISOString() });
   } catch (error) {
     next(error);
   }
@@ -43,14 +66,18 @@ app.get('/api/health', async (_req, res, next) => {
 
 app.use((error, _req, res, _next) => {
   console.error(error);
-  res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred.' } });
+  res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: error.message || 'An unexpected error occurred.' } });
 });
 
 const server = app.listen(port, () => console.log(`API listening on http://localhost:${port}`));
 
 async function shutdown() {
   server.close(async () => {
-    await prisma.$disconnect();
+    try {
+      await prisma.$disconnect();
+    } catch {
+      // ignore
+    }
     process.exit(0);
   });
 }

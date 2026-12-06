@@ -12,23 +12,30 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const localMode = isLocalAuthEnabled();
+  const [authMode, setAuthMode] = useState('api');
 
   useEffect(() => {
     let active = true;
 
     async function restoreSession() {
       try {
-        if (localMode) {
-          const localUser = await localMe();
-          if (active) setUser(localUser);
+        const { data } = await api.get('/auth/me');
+        if (active && data?.user) {
+          setUser(data.user);
+          setAuthMode('api');
           return;
         }
-
-        const { data } = await api.get('/auth/me');
-        if (active) setUser(data.user);
-      } catch {
-        if (active) setUser(null);
+      } catch (err) {
+        // Fall back to local session if API is not running or unauthenticated
+        try {
+          const localUser = await localMe();
+          if (active && localUser) {
+            setUser(localUser);
+            setAuthMode('local');
+          }
+        } catch {
+          if (active) setUser(null);
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -36,32 +43,51 @@ export function AuthProvider({ children }) {
 
     restoreSession();
     return () => { active = false; };
-  }, [localMode]);
+  }, []);
 
   const value = useMemo(() => ({
     user,
     loading,
-    authMode: localMode ? 'local' : 'api',
+    authMode,
     async login(email, password) {
-      if (localMode) {
-        const signedInUser = await localLogin(email, password);
-        setUser(signedInUser);
-        return signedInUser;
+      try {
+        const { data } = await api.post('/auth/login', { email, password });
+        if (data?.token) {
+          sessionStorage.setItem('academy_jwt_token', data.token);
+        }
+        setUser(data.user);
+        setAuthMode('api');
+        return data.user;
+      } catch (apiError) {
+        // If 401 invalid credentials, check if local fallback demo matches
+        const status = apiError.response?.status;
+        if (status === 401 || !apiError.response) {
+          try {
+            const localUser = await localLogin(email, password);
+            setUser(localUser);
+            setAuthMode('local');
+            return localUser;
+          } catch (localError) {
+            throw apiError;
+          }
+        }
+        throw apiError;
       }
-
-      const { data } = await api.post('/auth/login', { email, password });
-      setUser(data.user);
-      return data.user;
     },
     async logout() {
       try {
-        if (localMode) await localLogout();
-        else await api.post('/auth/logout');
+        sessionStorage.removeItem('academy_jwt_token');
+        await api.post('/auth/logout').catch(() => {});
+        await localLogout().catch(() => {});
       } finally {
         setUser(null);
       }
     },
-  }), [user, loading, localMode]);
+    // Helper to refresh user profile data in state
+    updateUserStatus(newStatus) {
+      setUser((prev) => (prev ? { ...prev, status: newStatus } : null));
+    },
+  }), [user, loading, authMode]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

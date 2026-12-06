@@ -1,0 +1,957 @@
+{
+  "users": [
+    {
+      "id": "user-admin-1",
+      "email": "admin@rxcricket.local",
+      "role": "ADMIN",
+      "displayName": "Academy Admin"
+    },
+    {
+      "id": "user-coach-1",
+      "email": "coach@rxcricket.local",
+      "role": "COACH",
+      "displayName": "Arjun Mehta",
+      "coachId": "coach-1"
+    },
+    {
+      "id": "user-coach-2",
+      "email": "karan.singh@rxcricket.com",
+      "role": "COACH",
+      "displayName": "Karan Singh",
+      "coachId": "coach-2"
+    },
+    {
+      "id": "user-coach-3",
+      "email": "vikram.sen@rxcricket.com",
+      "role": "COACH",
+      "displayName": "Vikram Sen",
+      "coachId": "coach-3"
+    },
+    {
+      "id": "user-coach-4",
+      "email": "praveen.sharma@rxcricket.com",
+      "role": "COACH",
+      "displayName": "Praveen Sharma",
+      "coachId": "coach-4"
+    },
+    {
+      "id": "user-coach-5",
+      "email": "amit.mishra@rxcricket.com",
+      "role": "COACH",
+      "displayName": "Amit Mishra",
+      "coachId": "coach-5"
+    },
+    {
+      "id": "user-coach-6",
+      "email": "rohan.kadam@rxcricket.com",
+      "role": "COACH",
+      "displayName": "Rohan Kadam",
+      "coachId": "coach-6"
+    }
+  ],
+  "coaches": [
+    {
+      "id": "coach-1",
+      "userId": "user-coach-1",
+      "name": "Arjun Mehta",
+      "firstName": "Arjun",
+      "lastName": "Mehta",
+      "role": "Head Coach · Batting Specialist",
+      "specialization": "Batting Specialist",
+      "phone": "+91 98450 12345",
+      "email": "coach@rxcricket.local",
+      "status": "In Session",
+      "color": "sand",
+      "experience": "12 years",
+      "bio": "Former state opening batsman with 12+ years of elite coaching experience across senior academies.",
+      "batches": [
+        "Under 14 · Cricket",
+        "Advanced · Cricket"
+      ],
+      "rating": 4.9
+    },
+    {
+      "id": "coach-2",
+      "userId": "user-coach-2",
+      "name": "Karan Singh",
+      "firstName": "Karan",
+      "lastName": "Singh",
+      "role": "Senior Coach · Fielding & Bowling",
+      "specialization": "Fielding & Bowling",
+      "phone": "+91 98450 23456",
+      "email": "karan.singh@rxcricket.com",
+      "status": "In Session",
+      "color": "mint",
+      "experience": "8 years",
+      "bio": "Specialist in athletic fielding drills, wicket-keeping agility and medium pace bowling biomechanics.",
+      "batches": [
+        "Under 16 · Cricket"
+      ],
+      "rating": 4.8
+    },
+    {
+      "id": "coach-3",
+      "userId": "user-coach-3",
+      "name": "Vikram Sen",
+      "firstName": "Vikram",
+      "lastName": "Sen",
+      "role": "Pace Bowling Specialist",
+      "specialization": "Pace Bowling",
+      "phone": "+91 98450 34567",
+      "email": "vikram.sen@rxcricket.com",
+      "status": "In Session",
+      "color": "sky",
+      "experience": "10 years",
+      "bio": "Focuses on run-up consistency, wrist positioning, seam presentation, and injury-prevention protocols.",
+      "batches": [
+        "Advanced · Cricket"
+      ],
+      "rating": 4.7
+    },
+    {
+      "id": "coach-4",
+      "userId": "user-coach-4",
+      "name": "Praveen Sharma",
+      "firstName": "Praveen",
+      "lastName": "Sharma",
+      "role": "Spin Bowling & Strategy",
+      "specialization": "Spin Bowling",
+      "phone": "+91 98450 45678",
+      "email": "praveen.sharma@rxcricket.com",
+      "status": "Free",
+      "color": "lilac",
+      "experience": "7 years",
+      "bio": "Tactical mentor for off-break and leg-spin variations, flight trajectory, and match scenario planning.",
+      "batches": [
+        "Under 16 · Cricket"
+      ],
+      "rating": 4.8
+    },
+    {
+      "id": "coach-5",
+      "userId": "user-coach-5",
+      "name": "Amit Mishra",
+      "firstName": "Amit",
+      "lastName": "Mishra",
+      "role": "Junior Development Coach",
+      "specialization": "Junior Development",
+      "phone": "+91 98450 56789",
+      "email": "amit.mishra@rxcricket.com",
+      "status": "Absent",
+      "color": "sand",
+      "experience": "5 years",
+      "bio": "Dedicated to grassroots talent development, hand-eye coordination drills, and fundamental mechanics.",
+      "batches": [
+        "Under 14 · Cricket"
+      ],
+      "rating": 4.6
+    },
+    {
+      "id": "coach-6",
+      "userId": "user-coach-6",
+      "name": "Rohan Kadam",
+      "firstName": "Rohan",
+      "lastName": "Kadam",
+      "role": "Strength & Conditioning",
+      "specialization": "Strength & Conditioning",
+      "phone": "+91 98450 67890",
+      "email": "rohan.kadam@rxcricket.com",
+      "status": "Absent",
+      "color": "mint",
+      "experience": "6 years",
+      "bio": "Certified sports physiologist specializing in cricket-specific endurance, core strength, and recovery.",
+      "batches": [
+        "All Batches"
+      ],
+      "rating": 4.9
+    }
+  ],
+  "sessions": [
+    {
+      "id": "sess-1",
+      "title": "U-14 Cricket · Batting basics",
+      "trainingType": "Batting",
+      "coachId": "coach-1",
+      "coachName": "Arjun Mehta",
+      "batchName": "Under 14 · Cricket",
+      "location": "Ground 1",
+      "date": "2026-11-22",
+      "startTime": "06:30",
+      "endTime": "08:00",
+      "status": "Completed",
+      "description": "Front-foot drive mechanics, balance transfer, and soft-hand defensive work against swing.",
+      "createdAt": "2026-11-22T07:08:59.804Z"
+    },
+    {
+      "id": "sess-2",
+      "title": "U-16 Cricket · Fielding drills",
+      "trainingType": "Fielding",
+      "coachId": "coach-2",
+      "coachName": "Karan Singh",
+      "batchName": "Under 16 · Cricket",
+      "location": "Ground 2",
+      "date": "2026-11-22",
+      "startTime": "08:00",
+      "endTime": "09:30",
+      "status": "Ongoing",
+      "description": "Boundary cut-offs, direct hit target practice, and slip catching reflex routines.",
+      "createdAt": "2026-11-22T09:08:59.804Z"
+    },
+    {
+      "id": "sess-3",
+      "title": "Pace Attack · Seam & Swing",
+      "trainingType": "Bowling",
+      "coachId": "coach-3",
+      "coachName": "Vikram Sen",
+      "batchName": "Advanced · Cricket",
+      "location": "Indoor Nets",
+      "date": "2026-11-22",
+      "startTime": "08:30",
+      "endTime": "10:00",
+      "status": "Ongoing",
+      "description": "New ball seam presentation, yorker execution under pressure, and bouncer variation control.",
+      "createdAt": "2026-11-22T10:08:59.804Z"
+    },
+    {
+      "id": "sess-4",
+      "title": "Advanced · Match practice",
+      "trainingType": "General Practice",
+      "coachId": "coach-1",
+      "coachName": "Arjun Mehta",
+      "batchName": "Advanced · Cricket",
+      "location": "Ground 1",
+      "date": "2026-11-22",
+      "startTime": "16:30",
+      "endTime": "18:00",
+      "status": "Completed",
+      "description": "Center wicket 20-over simulated match scenarios with dynamic field placings.",
+      "createdAt": "2026-11-22T11:08:59.804Z",
+      "actualStart": "2026-11-22T13:09:26.518Z",
+      "actualEnd": "2026-11-22T13:09:26.520Z"
+    },
+    {
+      "id": "sess-5",
+      "title": "Spin Clinic · Flight & Variation",
+      "trainingType": "Bowling",
+      "coachId": "coach-4",
+      "coachName": "Praveen Sharma",
+      "batchName": "Under 16 · Cricket",
+      "location": "Ground 2",
+      "date": "2026-11-22",
+      "startTime": "17:00",
+      "endTime": "18:30",
+      "status": "Upcoming",
+      "description": "Arm ball releases, drift angles, and attacking field coordination for spinners.",
+      "createdAt": "2026-11-22T12:08:59.804Z"
+    },
+    {
+      "id": "sess-1795353987004",
+      "title": "Specialized Fielding Drill",
+      "trainingType": "Fielding",
+      "coachId": "coach-4",
+      "coachName": "Praveen Sharma",
+      "batchName": "Under 16 · Cricket",
+      "location": "Ground 2",
+      "date": "2026-11-22",
+      "startTime": "11:00",
+      "endTime": "12:00",
+      "status": "Completed",
+      "description": "",
+      "createdAt": "2026-11-22T13:26:27.004Z",
+      "actualStart": "2026-11-22T13:26:27.005Z",
+      "actualEnd": "2026-11-22T13:26:27.006Z"
+    }
+  ],
+  "attendance": [
+    {
+      "id": "att-1",
+      "coachId": "coach-1",
+      "coachName": "Arjun Mehta",
+      "date": "2026-11-22",
+      "checkInAt": "2026-11-22T00:45:00.000Z",
+      "checkOutAt": null,
+      "status": "Present",
+      "note": "On-time morning arrival"
+    },
+    {
+      "id": "att-2",
+      "coachId": "coach-2",
+      "coachName": "Karan Singh",
+      "date": "2026-11-22",
+      "checkInAt": "2026-11-22T02:15:00.000Z",
+      "checkOutAt": null,
+      "status": "Present",
+      "note": "Arrived for U-16 session"
+    },
+    {
+      "id": "att-3",
+      "coachId": "coach-3",
+      "coachName": "Vikram Sen",
+      "date": "2026-11-22",
+      "checkInAt": "2026-11-22T02:40:00.000Z",
+      "checkOutAt": null,
+      "status": "Present",
+      "note": "Indoor nets duty"
+    },
+    {
+      "id": "att-4",
+      "coachId": "coach-4",
+      "coachName": "Praveen Sharma",
+      "date": "2026-11-22",
+      "checkInAt": "2026-11-22T03:10:00.000Z",
+      "checkOutAt": null,
+      "status": "Present",
+      "note": "Reported for morning clinic"
+    },
+    {
+      "id": "att-1795416887678",
+      "coachId": "coach-1",
+      "coachName": "Arjun Mehta",
+      "date": "2026-11-23",
+      "checkInAt": "2026-11-23T06:54:47.678Z",
+      "checkOutAt": null,
+      "status": "Present",
+      "note": "Coach check-in from dashboard"
+    }
+  ],
+  "fees": [
+    {
+      "id": "fee-1",
+      "playerName": "Aarav Sharma",
+      "guardianName": "Ramesh Sharma",
+      "phone": "+91 98201 11223",
+      "batch": "Under 14 · Cricket",
+      "package": "U-14 Annual Membership",
+      "billedAmount": 24000,
+      "paidAmount": 24000,
+      "dueAmount": 0,
+      "status": "PAID",
+      "dueDate": "2026-11-22",
+      "lastPaymentDate": "2026-11-22",
+      "payments": [
+        {
+          "id": "pay-1",
+          "amount": 4500,
+          "method": "UPI",
+          "reference": "UPI/2026/09421",
+          "paidAt": "2026-11-22T11:08:59.804Z",
+          "note": "Final quarter settlement"
+        }
+      ]
+    },
+    {
+      "id": "fee-2",
+      "playerName": "Mira Patel",
+      "guardianName": "Dhiren Patel",
+      "phone": "+91 98202 22334",
+      "batch": "Under 16 · Cricket",
+      "package": "U-16 Quarterly Training",
+      "billedAmount": 12000,
+      "paidAmount": 12000,
+      "dueAmount": 0,
+      "status": "PAID",
+      "dueDate": "2026-11-22",
+      "lastPaymentDate": "2026-11-23T06:04:05.220Z",
+      "payments": [
+        {
+          "id": "pay-2",
+          "amount": 6000,
+          "method": "BANK_TRANSFER",
+          "reference": "NEFT/HDFC/88319",
+          "paidAt": "2026-10-28T13:08:59.804Z",
+          "note": "Initial installment"
+        },
+        {
+          "id": "pay-1795353987006",
+          "amount": 3000,
+          "method": "UPI",
+          "reference": "UPI/TEST/12345",
+          "paidAt": "2026-11-22T13:26:27.006Z",
+          "note": "Manual fee collection"
+        },
+        {
+          "id": "pay-1795413845220",
+          "amount": 3000,
+          "method": "UPI",
+          "reference": "UPI/2026/11926",
+          "paidAt": "2026-11-23T06:04:05.220Z",
+          "note": "Quarterly membership installment"
+        }
+      ]
+    },
+    {
+      "id": "fee-3",
+      "playerName": "Dev Malhotra",
+      "guardianName": "Sanjay Malhotra",
+      "phone": "+91 98203 33445",
+      "batch": "Advanced · Cricket",
+      "package": "Advanced Semi-Annual",
+      "billedAmount": 18000,
+      "paidAmount": 10000,
+      "dueAmount": 8000,
+      "status": "PENDING",
+      "dueDate": "2026-11-28",
+      "lastPaymentDate": "2026-10-18T13:08:59.804Z",
+      "payments": [
+        {
+          "id": "pay-3",
+          "amount": 10000,
+          "method": "CARD",
+          "reference": "POS-TXN-4921",
+          "paidAt": "2026-10-18T13:08:59.804Z",
+          "note": "Mid-term renewal"
+        }
+      ]
+    },
+    {
+      "id": "fee-4",
+      "playerName": "Ishaan Verma",
+      "guardianName": "Neelam Verma",
+      "phone": "+91 98204 44556",
+      "batch": "Under 14 · Cricket",
+      "package": "U-14 Monthly Coaching",
+      "billedAmount": 4500,
+      "paidAmount": 0,
+      "dueAmount": 4500,
+      "status": "OVERDUE",
+      "dueDate": "2026-11-15",
+      "lastPaymentDate": null,
+      "payments": []
+    },
+    {
+      "id": "fee-5",
+      "playerName": "Rohan Nair",
+      "guardianName": "Girish Nair",
+      "phone": "+91 98205 55667",
+      "batch": "Under 16 · Cricket",
+      "package": "U-16 Annual Membership",
+      "billedAmount": 24000,
+      "paidAmount": 24000,
+      "dueAmount": 0,
+      "status": "PAID",
+      "dueDate": "2026-11-10",
+      "lastPaymentDate": "2026-11-10",
+      "payments": [
+        {
+          "id": "pay-4",
+          "amount": 24000,
+          "method": "UPI",
+          "reference": "UPI/2026/01182",
+          "paidAt": "2026-11-10T13:08:59.804Z",
+          "note": "Annual full payment"
+        }
+      ]
+    }
+  ],
+  "notifications": [
+    {
+      "id": "notif-1795416887692-46",
+      "userId": null,
+      "role": "ADMIN",
+      "title": "Coach checked in",
+      "body": "Arjun Mehta reported to the academy and checked in for today.",
+      "readAt": null,
+      "type": "ATTENDANCE",
+      "createdAt": "2026-11-23T06:54:47.692Z"
+    },
+    {
+      "id": "notif-1795413845244-491",
+      "userId": null,
+      "role": "ADMIN",
+      "title": "Fee payment recorded",
+      "body": "₹3,000 collected for Mira Patel. Outstanding: ₹0.",
+      "readAt": null,
+      "type": "FEE",
+      "createdAt": "2026-11-23T06:04:05.244Z"
+    },
+    {
+      "id": "notif-1795355701374-921",
+      "userId": null,
+      "role": "ADMIN",
+      "title": "Coach marked absent",
+      "body": "Arjun Mehta has updated availability to Absent for today.",
+      "readAt": null,
+      "type": "ATTENDANCE",
+      "createdAt": "2026-11-22T13:55:01.374Z"
+    },
+    {
+      "id": "notif-1795353987021-178",
+      "userId": null,
+      "role": "ADMIN",
+      "title": "Fee payment recorded",
+      "body": "₹3,000 collected for Mira Patel. Outstanding: ₹3,000.",
+      "readAt": null,
+      "type": "FEE",
+      "createdAt": "2026-11-22T13:26:27.021Z"
+    },
+    {
+      "id": "notif-1795353987005-710",
+      "userId": null,
+      "role": "ADMIN",
+      "title": "Training session started",
+      "body": "\"Specialized Fielding Drill\" is now underway at Ground 2 with coach Praveen Sharma.",
+      "readAt": null,
+      "type": "SESSION",
+      "createdAt": "2026-11-22T13:26:27.005Z"
+    },
+    {
+      "id": "notif-1795353987004-130",
+      "userId": "user-coach-4",
+      "role": "COACH",
+      "title": "New training session assigned",
+      "body": "You have been assigned to \"Specialized Fielding Drill\" on 2026-11-22 at 11:00.",
+      "readAt": null,
+      "type": "SESSION",
+      "createdAt": "2026-11-22T13:26:27.004Z"
+    },
+    {
+      "id": "notif-1795352966519-623",
+      "userId": null,
+      "role": "ADMIN",
+      "title": "Training session started",
+      "body": "\"Advanced · Match practice\" is now underway at Ground 1 with coach Arjun Mehta.",
+      "readAt": null,
+      "type": "SESSION",
+      "createdAt": "2026-11-22T13:09:26.519Z"
+    },
+    {
+      "id": "notif-1",
+      "userId": "user-admin-1",
+      "role": "ADMIN",
+      "title": "Coach checked in",
+      "body": "Arjun Mehta checked in at 06:15 AM today.",
+      "readAt": null,
+      "type": "ATTENDANCE",
+      "createdAt": "2026-11-22T08:08:59.804Z"
+    },
+    {
+      "id": "notif-2",
+      "userId": "user-admin-1",
+      "role": "ADMIN",
+      "title": "Training session started",
+      "body": "Karan Singh started \"U-16 Cricket · Fielding drills\" on Ground 2.",
+      "readAt": null,
+      "type": "SESSION",
+      "createdAt": "2026-11-22T11:08:59.804Z"
+    },
+    {
+      "id": "notif-3",
+      "userId": "user-admin-1",
+      "role": "ADMIN",
+      "title": "Fee payment recorded",
+      "body": "₹4,500 received for Aarav Sharma (U-14 Annual).",
+      "readAt": null,
+      "type": "FEE",
+      "createdAt": "2026-11-22T12:08:59.804Z"
+    },
+    {
+      "id": "notif-4",
+      "userId": "user-coach-1",
+      "role": "COACH",
+      "title": "New session assigned",
+      "body": "You are assigned to \"Advanced · Match practice\" at 04:30 PM today.",
+      "readAt": null,
+      "type": "SESSION",
+      "createdAt": "2026-11-22T10:08:59.804Z"
+    },
+    {
+      "id": "notif-5",
+      "userId": "user-admin-1",
+      "role": "ADMIN",
+      "title": "Coach marked absent",
+      "body": "Amit Mishra is marked Absent for today's scheduled training.",
+      "readAt": null,
+      "type": "ATTENDANCE",
+      "createdAt": "2026-11-22T07:08:59.804Z"
+    }
+  ],
+  "activityLogs": [
+    {
+      "id": "log-1795416908578-280",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-11-23T06:55:08.578Z"
+    },
+    {
+      "id": "log-1795416890644-446",
+      "action": "COACH_STATUS_CHANGED",
+      "description": "Coach Arjun Mehta changed status from Free to In Session.",
+      "category": "COACH",
+      "actorId": null,
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "COACH",
+      "entityId": "coach-1",
+      "details": {
+        "oldStatus": "Free",
+        "newStatus": "In Session"
+      },
+      "createdAt": "2026-11-23T06:54:50.644Z"
+    },
+    {
+      "id": "log-1795416887690-463",
+      "action": "COACH_CHECK_IN",
+      "description": "Coach Arjun Mehta checked in at 12:24 PM.",
+      "category": "ATTENDANCE",
+      "actorId": null,
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "ATTENDANCE",
+      "entityId": "att-1795416887678",
+      "details": {
+        "time": "2026-11-23T06:54:47.678Z"
+      },
+      "createdAt": "2026-11-23T06:54:47.690Z"
+    },
+    {
+      "id": "log-1795416781810-418",
+      "action": "USER_LOGIN",
+      "description": "Arjun Mehta signed in.",
+      "category": "AUTH",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "USER",
+      "entityId": "user-coach-1",
+      "details": {},
+      "createdAt": "2026-11-23T06:53:01.810Z"
+    },
+    {
+      "id": "log-1795416760413-210",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-11-23T06:52:40.413Z"
+    },
+    {
+      "id": "log-1795414134056-212",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-11-23T06:08:54.056Z"
+    },
+    {
+      "id": "log-1795414039792-787",
+      "action": "USER_LOGIN",
+      "description": "Arjun Mehta signed in.",
+      "category": "AUTH",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "USER",
+      "entityId": "user-coach-1",
+      "details": {},
+      "createdAt": "2026-11-23T06:07:19.792Z"
+    },
+    {
+      "id": "log-1795413845243-501",
+      "action": "FEE_PAYMENT_RECORDED",
+      "description": "Payment of ₹3,000 received for Mira Patel (U-16 Quarterly Training).",
+      "category": "FEE",
+      "actorId": null,
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "PAYMENT",
+      "entityId": "pay-1795413845220",
+      "details": {
+        "amount": 3000,
+        "method": "UPI",
+        "reference": "UPI/2026/11926"
+      },
+      "createdAt": "2026-11-23T06:04:05.243Z"
+    },
+    {
+      "id": "log-1795413705718-260",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-11-23T06:01:45.718Z"
+    },
+    {
+      "id": "log-1795355701373-457",
+      "action": "COACH_STATUS_CHANGED",
+      "description": "Coach Arjun Mehta changed status from Free to Absent.",
+      "category": "COACH",
+      "actorId": null,
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "COACH",
+      "entityId": "coach-1",
+      "details": {
+        "oldStatus": "Free",
+        "newStatus": "Absent"
+      },
+      "createdAt": "2026-11-22T13:55:01.373Z"
+    },
+    {
+      "id": "log-1795355685114-853",
+      "action": "USER_LOGIN",
+      "description": "Arjun Mehta signed in.",
+      "category": "AUTH",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "USER",
+      "entityId": "user-coach-1",
+      "details": {},
+      "createdAt": "2026-11-22T13:54:45.114Z"
+    },
+    {
+      "id": "log-1795355484671-103",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-11-22T13:51:24.671Z"
+    },
+    {
+      "id": "log-1795354880365-665",
+      "action": "USER_LOGIN",
+      "description": "Arjun Mehta signed in.",
+      "category": "AUTH",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "USER",
+      "entityId": "user-coach-1",
+      "details": {},
+      "createdAt": "2026-11-22T13:41:20.365Z"
+    },
+    {
+      "id": "log-1795354243035-577",
+      "action": "USER_LOGIN",
+      "description": "Arjun Mehta signed in.",
+      "category": "AUTH",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "USER",
+      "entityId": "user-coach-1",
+      "details": {},
+      "createdAt": "2026-11-22T13:30:43.035Z"
+    },
+    {
+      "id": "log-1795354199108-91",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-11-22T13:29:59.108Z"
+    },
+    {
+      "id": "log-1795353987020-791",
+      "action": "FEE_PAYMENT_RECORDED",
+      "description": "Payment of ₹3,000 received for Mira Patel (U-16 Quarterly Training).",
+      "category": "FEE",
+      "actorId": "admin-1",
+      "actorName": "Admin",
+      "actorRole": "ADMIN",
+      "entityType": "PAYMENT",
+      "entityId": "pay-1795353987006",
+      "details": {
+        "amount": 3000,
+        "method": "UPI",
+        "reference": "UPI/TEST/12345"
+      },
+      "createdAt": "2026-11-22T13:26:27.020Z"
+    },
+    {
+      "id": "log-1795353987006-631",
+      "action": "SESSION_COMPLETED",
+      "description": "Training session \"Specialized Fielding Drill\" marked completed.",
+      "category": "SESSION",
+      "actorId": "user-coach-4",
+      "actorName": "Praveen Sharma",
+      "actorRole": "COACH",
+      "entityType": "SESSION",
+      "entityId": "sess-1795353987004",
+      "details": {},
+      "createdAt": "2026-11-22T13:26:27.006Z"
+    },
+    {
+      "id": "log-1795353987005-422",
+      "action": "SESSION_STARTED",
+      "description": "Training session \"Specialized Fielding Drill\" started on Ground 2.",
+      "category": "SESSION",
+      "actorId": "user-coach-4",
+      "actorName": "Praveen Sharma",
+      "actorRole": "COACH",
+      "entityType": "SESSION",
+      "entityId": "sess-1795353987004",
+      "details": {},
+      "createdAt": "2026-11-22T13:26:27.005Z"
+    },
+    {
+      "id": "log-1795353987004-162",
+      "action": "SESSION_CREATED",
+      "description": "Training session \"Specialized Fielding Drill\" created and assigned to Praveen Sharma.",
+      "category": "SESSION",
+      "actorId": "admin-1",
+      "actorName": "Admin",
+      "actorRole": "ADMIN",
+      "entityType": "SESSION",
+      "entityId": "sess-1795353987004",
+      "details": {
+        "date": "2026-11-22",
+        "time": "11:00 - 12:00"
+      },
+      "createdAt": "2026-11-22T13:26:27.004Z"
+    },
+    {
+      "id": "log-1795353987003-951",
+      "action": "COACH_STATUS_CHANGED",
+      "description": "Coach Arjun Mehta changed status from Free to Free.",
+      "category": "COACH",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "COACH",
+      "entityId": "coach-1",
+      "details": {
+        "oldStatus": "Free",
+        "newStatus": "Free"
+      },
+      "createdAt": "2026-11-22T13:26:27.003Z"
+    },
+    {
+      "id": "log-1795352966520-916",
+      "action": "SESSION_COMPLETED",
+      "description": "Training session \"Advanced · Match practice\" marked completed.",
+      "category": "SESSION",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "SESSION",
+      "entityId": "sess-4",
+      "details": {},
+      "createdAt": "2026-11-22T13:09:26.520Z"
+    },
+    {
+      "id": "log-1795352966518-65",
+      "action": "SESSION_STARTED",
+      "description": "Training session \"Advanced · Match practice\" started on Ground 1.",
+      "category": "SESSION",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "SESSION",
+      "entityId": "sess-4",
+      "details": {},
+      "createdAt": "2026-11-22T13:09:26.518Z"
+    },
+    {
+      "id": "log-1",
+      "action": "COACH_CHECK_IN",
+      "description": "Coach Arjun Mehta checked in at 06:15 AM.",
+      "category": "ATTENDANCE",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "COACH",
+      "entityId": "coach-1",
+      "details": {
+        "time": "06:15 AM",
+        "status": "Present"
+      },
+      "createdAt": "2026-11-22T08:08:59.804Z"
+    },
+    {
+      "id": "log-2",
+      "action": "SESSION_COMPLETED",
+      "description": "Session \"U-14 Cricket · Batting basics\" completed by Arjun Mehta.",
+      "category": "SESSION",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "SESSION",
+      "entityId": "sess-1",
+      "details": {
+        "ground": "Ground 1",
+        "players": 18
+      },
+      "createdAt": "2026-11-22T09:08:59.804Z"
+    },
+    {
+      "id": "log-3",
+      "action": "SESSION_STARTED",
+      "description": "Session \"U-16 Cricket · Fielding drills\" started by Karan Singh.",
+      "category": "SESSION",
+      "actorId": "user-coach-2",
+      "actorName": "Karan Singh",
+      "actorRole": "COACH",
+      "entityType": "SESSION",
+      "entityId": "sess-2",
+      "details": {
+        "ground": "Ground 2"
+      },
+      "createdAt": "2026-11-22T11:08:59.804Z"
+    },
+    {
+      "id": "log-4",
+      "action": "FEE_PAYMENT_RECORDED",
+      "description": "Fee payment of ₹4,500 recorded for Aarav Sharma.",
+      "category": "FEE",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "PAYMENT",
+      "entityId": "pay-1",
+      "details": {
+        "amount": 4500,
+        "method": "UPI"
+      },
+      "createdAt": "2026-11-22T12:08:59.804Z"
+    },
+    {
+      "id": "log-5",
+      "action": "SESSION_ASSIGNED",
+      "description": "Session \"Advanced · Match practice\" assigned to Arjun Mehta for 04:30 PM.",
+      "category": "SESSION",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "SESSION",
+      "entityId": "sess-4",
+      "details": {
+        "date": "2026-11-22",
+        "time": "16:30"
+      },
+      "createdAt": "2026-11-22T12:23:59.804Z"
+    }
+  ]
+}

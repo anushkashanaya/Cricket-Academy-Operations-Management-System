@@ -1,8 +1,22 @@
 import jwt from 'jsonwebtoken';
 
+export function getAuthToken(req) {
+  if (req.cookies?.academy_session) {
+    return req.cookies.academy_session;
+  }
+  const authHeader = req.headers.authorization || req.headers.Authorization;
+  if (authHeader && typeof authHeader === 'string') {
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (match) return match[1];
+  }
+  return null;
+}
+
 export function requireAuth(req, res, next) {
-  const token = req.cookies?.academy_session;
-  if (!token) return res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } });
+  const token = getAuthToken(req);
+  if (!token) {
+    return res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } });
+  }
   try {
     req.auth = jwt.verify(token, process.env.JWT_SECRET);
     return next();

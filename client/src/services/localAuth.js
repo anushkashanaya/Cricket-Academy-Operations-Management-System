@@ -26,7 +26,7 @@ export const LOCAL_STAFF = [
 export function isLocalAuthEnabled() {
   // Default to local while backend/DB work is deferred.
   // Set VITE_AUTH_MODE=api when the real auth server is ready.
-  return import.meta.env.VITE_AUTH_MODE !== 'api';
+  return (typeof import.meta !== 'undefined' && import.meta.env?.VITE_AUTH_MODE) !== 'api';
 }
 
 function toPublicUser(staff) {
