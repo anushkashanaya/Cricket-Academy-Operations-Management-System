@@ -10,6 +10,16 @@ import CoachLeavePage from './pages/CoachLeavePage.jsx';
 import AdminAttendanceLeavePage from './pages/AdminAttendanceLeavePage.jsx';
 import AdminPayrollPage from './pages/AdminPayrollPage.jsx';
 import CoachEarningsPage from './pages/CoachEarningsPage.jsx';
+import AdminPlayersPage from './pages/AdminPlayersPage.jsx';
+import NotificationsPage from './pages/NotificationsPage.jsx';
+import AdminPackagesPage from './pages/AdminPackagesPage.jsx';
+import CoachBatchesPage from './pages/CoachBatchesPage.jsx';
+import CoachProfilePage from './pages/CoachProfilePage.jsx';
+import AdminSessionsPage from './pages/AdminSessionsPage.jsx';
+import AdminReportsPage from './pages/AdminReportsPage.jsx';
+import CoachOverviewPage from './pages/CoachOverviewPage.jsx';
+import CoachSchedulePage from './pages/CoachSchedulePage.jsx';
+import CoachAttendancePage from './pages/CoachAttendancePage.jsx';
 import NotificationsCenter from './components/NotificationsCenter.jsx';
 import CoachesDashboard from './components/CoachesDashboard.jsx';
 import AdminOverview from './components/AdminOverview.jsx';
@@ -79,29 +89,29 @@ function App() {
       {/* Admin Protected Routes */}
       <Route path="/admin" element={<ProtectedRoute role="ADMIN"><AdminLayout /></ProtectedRoute>}>
         <Route index element={<AdminOverview />} />
-        <Route path="packages" element={<AdminSection name="Packages & renewals" description="Enrollment terms, expiry dates and follow-up queue." icon={CalendarDays} />} />
+        <Route path="packages" element={<AdminPackagesPage />} />
         <Route path="fees" element={<AdminFees />} />
         <Route path="coaches" element={<CoachesDashboard />} />
-        <Route path="sessions" element={<AdminSessions />} />
+        <Route path="sessions" element={<AdminSessionsPage />} />
         <Route path="attendance" element={<AdminAttendanceLeavePage />} />
         <Route path="payroll" element={<AdminPayrollPage />} />
-        <Route path="reports" element={<AdminActivityLog />} />
+        <Route path="reports" element={<AdminReportsPage />} />
         {/* Players navigation item preserved at absolute bottom of admin bar */}
-        <Route path="players" element={<AdminSection name="Players" description="Player records and academy assignments." icon={Users} />} />
+        <Route path="players" element={<AdminPlayersPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="settings" element={<Navigate to="/admin" replace />} />
       </Route>
 
       {/* Coach Protected Routes */}
       <Route path="/coach" element={<ProtectedRoute role="COACH"><CoachLayout /></ProtectedRoute>}>
-        <Route index element={<CoachOverview />} />
-        <Route path="schedule" element={<CoachSchedule />} />
-        <Route path="attendance" element={<CoachAttendance />} />
+        <Route index element={<CoachOverviewPage />} />
+        <Route path="schedule" element={<CoachSchedulePage />} />
+        <Route path="attendance" element={<CoachAttendancePage />} />
         <Route path="leave" element={<CoachLeavePage />} />
-        <Route path="batches" element={<CoachSection name="My batches & players" description="Players and groups assigned to your coaching schedule." icon={Users} />} />
+        <Route path="batches" element={<CoachBatchesPage />} />
         <Route path="earnings" element={<CoachEarningsPage />} />
         <Route path="notifications" element={<CoachNotifications />} />
-        <Route path="profile" element={<CoachProfile />} />
+        <Route path="profile" element={<CoachProfilePage />} />
       </Route>
 
       <Route path="*" element={<Navigate to={home} replace />} />

@@ -1,51 +1,101 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { store } from '../../data/store.js';
 import { requireAuth, requireRole } from '../../middleware/require-auth.js';
 
-const paymentSchema = z.object({
-  feeId: z.string().min(1),
-  amount: z.number().positive(),
-  method: z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'OTHER']),
-  reference: z.string().trim().optional(),
-  note: z.string().trim().optional(),
+const recordPaymentSchema = z.object({
+  enrollmentId: z.string().trim().min(1),
+  amount: z.coerce.number().positive('Amount must be greater than zero.'),
+  method: z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'OTHER']).default('UPI'),
+  reference: z.string().trim().max(150).optional(),
+  idempotencyKey: z.string().trim().min(1).max(100).optional(),
 });
 
-export function createFeesRouter() {
+export function createFeesRouter(prisma) {
   const router = Router();
+  router.use(requireAuth, requireRole('ADMIN'));
 
-  // GET /api/fees - List fee records
-  router.get('/', async (req, res, next) => {
+  router.get('/', async (_req, res, next) => {
     try {
-      const { status, search } = req.query;
-      const fees = store.getFees({ status, search });
-      return res.json({ fees });
+      const enrollments = await prisma.enrollment.findMany({
+        include: {
+          player: { select: { id: true, firstName: true, lastName: true, guardianName: true, phone: true } },
+          package: { select: { id: true, name: true } },
+          payments: { orderBy: { paidAt: 'desc' } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      });
+
+      const fees = enrollments.map((e) => {
+        const billedAmount = Number(e.billedAmount);
+        const paidAmount = e.payments.reduce((sum, p) => sum + Number(p.amount), 0);
+        const dueAmount = Math.max(0, billedAmount - paidAmount);
+        return {
+          id: e.id,
+          playerId: e.player.id,
+          playerName: `${e.player.firstName} ${e.player.lastName}`.trim(),
+          guardianName: e.player.guardianName,
+          phone: e.player.phone,
+          package: e.package.name,
+          billedAmount,
+          paidAmount,
+          dueAmount,
+          status: dueAmount === 0 ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'PENDING',
+          dueDate: e.expiresAt,
+          payments: e.payments,
+        };
+      });
+
+      res.json({ fees });
     } catch (err) {
       next(err);
     }
   });
 
-  // GET /api/fees/summary - Summary financial analytics
-  router.get('/summary', async (_req, res, next) => {
+  router.post('/payments', async (req, res, next) => {
     try {
-      const summary = store.getFeeSummary();
-      return res.json({ summary });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  // POST /api/fees/payments - Record a manual fee payment (Admin only)
-  router.post('/payments', requireAuth, requireRole('ADMIN'), async (req, res, next) => {
-    try {
-      const parsed = paymentSchema.safeParse(req.body);
+      const parsed = recordPaymentSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Enter a valid payment amount and method.' } });
+        return res.status(400).json({ error: { code: 'INVALID_INPUT', message: parsed.error.issues[0]?.message ?? 'Invalid payment details.' } });
       }
 
-      const result = store.recordPayment(parsed.data, req.auth);
-      return res.status(201).json(result);
+      const { enrollmentId, amount, method, reference } = parsed.data;
+      const idempotencyKey = parsed.data.idempotencyKey || `pay-${enrollmentId}-${Date.now()}`;
+
+      const payment = await prisma.$transaction(async (tx) => {
+        const enrollment = await tx.enrollment.findUnique({ where: { id: enrollmentId } });
+        if (!enrollment) {
+          throw { status: 404, code: 'NOT_FOUND', message: 'Enrollment not found.' };
+        }
+
+        const created = await tx.playerPayment.create({
+          data: {
+            enrollmentId,
+            amount,
+            method,
+            reference: reference || null,
+            idempotencyKey,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorId: req.auth.sub,
+            action: 'PLAYER_PAYMENT_RECORDED',
+            entityType: 'PlayerPayment',
+            entityId: created.id,
+            details: { enrollmentId, amount, method },
+          },
+        });
+
+        return created;
+      });
+
+      res.status(201).json({ payment });
     } catch (err) {
+      if (err?.status) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
       next(err);
     }
   });

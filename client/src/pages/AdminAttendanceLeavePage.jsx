@@ -10,6 +10,9 @@ const STATUS_BADGE = {
 };
 
 export default function AdminAttendanceLeavePage() {
+  const [activeTab, setActiveTab] = useState('LEAVE');
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [loadingAttendance, setLoadingAttendance] = useState(false);
   const [requests, setRequests] = useState([]);
   const [filter, setFilter] = useState('ALL');
   const [loading, setLoading] = useState(true);
@@ -39,6 +42,24 @@ export default function AdminAttendanceLeavePage() {
   useEffect(() => {
     loadRequests();
   }, [filter]);
+
+  async function loadAttendance() {
+    setLoadingAttendance(true);
+    try {
+      const { data } = await api.get('/attendance');
+      setAttendanceRecords(data.records ?? []);
+    } catch (err) {
+      setError(err.response?.data?.error?.message ?? 'Could not load attendance records.');
+    } finally {
+      setLoadingAttendance(false);
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === 'ATTENDANCE') {
+      loadAttendance();
+    }
+  }, [activeTab]);
 
   async function handleReview(id, status) {
     setError('');
@@ -110,6 +131,64 @@ export default function AdminAttendanceLeavePage() {
         </div>
       )}
 
+      <div style={{ display: 'flex', gap: 10, marginBottom: 20, borderBottom: '1px solid #e5ede7', paddingBottom: 12 }}>
+        <button
+          type="button"
+          onClick={() => setActiveTab('ATTENDANCE')}
+          className={activeTab === 'ATTENDANCE' ? 'admin-action' : ''}
+          style={activeTab === 'ATTENDANCE' ? undefined : { height: 40, padding: '0 16px', border: '1px solid #d4ded6', borderRadius: 8, background: '#fff' }}
+        >
+          Attendance
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('LEAVE')}
+          className={activeTab === 'LEAVE' ? 'admin-action' : ''}
+          style={activeTab === 'LEAVE' ? undefined : { height: 40, padding: '0 16px', border: '1px solid #d4ded6', borderRadius: 8, background: '#fff' }}
+        >
+          Leave &amp; Substitutes
+        </button>
+      </div>
+
+      {activeTab === 'ATTENDANCE' ? (
+        <section className="admin-panel" style={{ padding: 24, overflowX: 'auto' }}>
+          <div className="panel-title-row" style={{ padding: '0 0 16px' }}>
+            <div>
+              <h2>Coach attendance records</h2>
+              <p>Check-in and check-out history from MySQL</p>
+            </div>
+          </div>
+          {loadingAttendance ? (
+            <p style={{ color: '#6b8273' }}>Loading attendance records…</p>
+          ) : attendanceRecords.length === 0 ? (
+            <div style={{ padding: '24px 0', color: '#6b8273' }}>No attendance records found.</div>
+          ) : (
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <thead>
+                <tr style={{ borderBottom: '2px solid #e5ede7', color: '#5d7465', fontSize: '0.875rem' }}>
+                  <th style={{ padding: '12px 10px' }}>Coach</th>
+                  <th style={{ padding: '12px 10px' }}>Check-in</th>
+                  <th style={{ padding: '12px 10px' }}>Check-out</th>
+                  <th style={{ padding: '12px 10px' }}>Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attendanceRecords.map((rec) => (
+                  <tr key={rec.id} style={{ borderBottom: '1px solid #edf2ee' }}>
+                    <td style={{ padding: '12px 10px', fontWeight: 600 }}>
+                      {rec.coach ? `${rec.coach.firstName} ${rec.coach.lastName}` : rec.coachId}
+                    </td>
+                    <td style={{ padding: '12px 10px' }}>{rec.checkInAt ? new Date(rec.checkInAt).toLocaleString() : '—'}</td>
+                    <td style={{ padding: '12px 10px' }}>{rec.checkOutAt ? new Date(rec.checkOutAt).toLocaleString() : '—'}</td>
+                    <td style={{ padding: '12px 10px', color: '#5d7465' }}>{rec.note || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      ) : (
+      <>
       <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
         {['ALL', 'PENDING', 'APPROVED', 'REJECTED'].map((tab) => (
           <button
@@ -341,6 +420,8 @@ export default function AdminAttendanceLeavePage() {
             </div>
           )}
         </section>
+      )}
+      </>
       )}
     </main>
   );

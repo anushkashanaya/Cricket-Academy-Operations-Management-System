@@ -18,6 +18,18 @@ export function createNotificationsRouter(prisma) {
     }
   });
 
+  router.patch('/read-all', async (req, res, next) => {
+    try {
+      await prisma.notification.updateMany({
+        where: { userId: req.auth.sub, readAt: null },
+        data: { readAt: new Date() },
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.patch('/:id/read', async (req, res, next) => {
     try {
       const updated = await prisma.notification.updateMany({

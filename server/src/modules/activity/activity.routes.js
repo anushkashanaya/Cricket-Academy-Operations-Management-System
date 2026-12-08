@@ -1,16 +1,20 @@
 import { Router } from 'express';
-import { store } from '../../data/store.js';
 import { requireAuth, requireRole } from '../../middleware/require-auth.js';
 
-export function createActivityRouter() {
+export function createActivityRouter(prisma) {
   const router = Router();
+  router.use(requireAuth, requireRole('ADMIN'));
 
-  // GET /api/activity-logs - Admin view of chronological operations audit log
-  router.get('/', requireAuth, requireRole('ADMIN'), async (req, res, next) => {
+  router.get('/', async (_req, res, next) => {
     try {
-      const { category, search } = req.query;
-      const logs = store.getActivityLogs({ category, search });
-      return res.json({ logs });
+      const logs = await prisma.auditLog.findMany({
+        include: {
+          actor: { select: { id: true, email: true, role: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      });
+      res.json({ logs });
     } catch (err) {
       next(err);
     }

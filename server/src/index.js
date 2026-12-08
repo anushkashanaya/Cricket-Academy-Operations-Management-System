@@ -16,6 +16,7 @@ import { createNotificationsRouter } from './modules/notifications/notifications
 import { createActivityRouter } from './modules/activity/activity.routes.js';
 import { createAnalyticsRouter } from './modules/analytics/analytics.routes.js';
 import { createProfileRouter } from './modules/profile/profile.routes.js';
+import { createPlayersRouter } from './modules/players/players.routes.js';
 
 dotenv.config({ path: process.env.ENV_FILE ?? fileURLToPath(new URL('../../.env', import.meta.url)) });
 
@@ -49,12 +50,12 @@ app.use('/api/payroll', createPayrollRouter(prisma));
 app.use('/api/notifications', createNotificationsRouter(prisma));
 app.use('/api/profile', createProfileRouter(prisma));
 app.use('/api/coaches', createCoachesRouter(prisma));
-app.use('/api/sessions', createSessionsRouter());
-app.use('/api/attendance', createAttendanceRouter());
-app.use('/api/fees', createFeesRouter());
-app.use('/api/notifications', createNotificationsRouter());
-app.use('/api/activity-logs', createActivityRouter());
-app.use('/api/analytics', createAnalyticsRouter());
+app.use('/api/players', createPlayersRouter(prisma));
+app.use('/api/sessions', createSessionsRouter(prisma));
+app.use('/api/attendance', createAttendanceRouter(prisma));
+app.use('/api/fees', createFeesRouter(prisma));
+app.use('/api/activity-logs', createActivityRouter(prisma));
+app.use('/api/analytics', createAnalyticsRouter(prisma));
 
 app.get('/api/health', async (_req, res, next) => {
   try {

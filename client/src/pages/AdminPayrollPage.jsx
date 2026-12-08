@@ -1,6 +1,28 @@
 import { useEffect, useState } from 'react';
-import { Check, Wallet } from 'lucide-react';
+import { Check, Download, Wallet } from 'lucide-react';
 import api from '../services/api.js';
+
+function downloadPayslip(st, month) {
+  const lines = [
+    'RX CRICKET ACADEMY - COACH PAYSLIP',
+    `Month: ${month}`,
+    `Coach: ${st.coachName}`,
+    `Compensation Type: ${st.type}`,
+    `Completed Sessions: ${st.completedSessions} (Substitute: ${st.substituteSessions})`,
+    `Rate / Base: INR ${st.rateAmount}`,
+    `Adjustments: INR ${st.adjustments}`,
+    `Total Payable: INR ${st.netAmount}`,
+    `Status: ${st.status}`,
+    st.paidAt ? `Paid At: ${new Date(st.paidAt).toLocaleString()}` : '',
+  ].filter(Boolean).join('\n');
+  const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `payslip-${st.coachName.replace(/\s+/g, '-').toLowerCase()}-${month}.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 function currentMonthValue() {
   const now = new Date();
@@ -155,37 +177,56 @@ export default function AdminPayrollPage() {
                       )}
                     </td>
                     <td style={{ padding: '14px 10px' }}>
-                      {!isPaid && (
-                        <div style={{ display: 'flex', gap: 8 }}>
-                          <button
-                            type="button"
-                            disabled={busyCoachId === st.coachId}
-                            onClick={() => handleGenerate(st.coachId)}
-                            style={{
-                              height: 36,
-                              padding: '0 12px',
-                              border: '1px solid #cce0d2',
-                              background: '#f7faf8',
-                              color: '#194a34',
-                              borderRadius: 6,
-                              fontWeight: 600,
-                            }}
-                          >
-                            {st.isSaved ? 'Update' : 'Approve'}
-                          </button>
-                          {st.id && (
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {!isPaid && (
+                          <>
                             <button
                               type="button"
-                              className="admin-action"
-                              style={{ height: 36, display: 'inline-flex', alignItems: 'center', gap: 4 }}
                               disabled={busyCoachId === st.coachId}
-                              onClick={() => handleMarkPaid(st.id, st.coachId)}
+                              onClick={() => handleGenerate(st.coachId)}
+                              style={{
+                                height: 36,
+                                padding: '0 12px',
+                                border: '1px solid #cce0d2',
+                                background: '#f7faf8',
+                                color: '#194a34',
+                                borderRadius: 6,
+                                fontWeight: 600,
+                              }}
                             >
-                              <Check size={14} /> Mark Paid
+                              {st.isSaved ? 'Update' : 'Approve'}
                             </button>
-                          )}
-                        </div>
-                      )}
+                            {st.id && (
+                              <button
+                                type="button"
+                                className="admin-action"
+                                style={{ height: 36, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                                disabled={busyCoachId === st.coachId}
+                                onClick={() => handleMarkPaid(st.id, st.coachId)}
+                              >
+                                <Check size={14} /> Mark Paid
+                              </button>
+                            )}
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => downloadPayslip(st, month)}
+                          style={{
+                            height: 36,
+                            padding: '0 10px',
+                            border: '1px solid #d4ded6',
+                            background: '#fff',
+                            color: '#194a34',
+                            borderRadius: 6,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          <Download size={14} /> Payslip
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

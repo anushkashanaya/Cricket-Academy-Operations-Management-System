@@ -401,5 +401,40 @@ export function createProfileRouter(prisma) {
     }
   });
 
+  router.get('/credentials', requireAuth, async (req, res, next) => {
+    try {
+      const coach = await prisma.coach.findUnique({ where: { userId: req.auth.sub }, select: { id: true } });
+      if (!coach) return res.json({ skills: [], certifications: [] });
+      const setting = await prisma.academySetting.findUnique({ where: { key: `coach_credentials_${coach.id}` } });
+      const val = typeof setting?.value === 'object' && setting.value !== null ? setting.value : {};
+      res.json({
+        skills: Array.isArray(val.skills) ? val.skills : [],
+        certifications: Array.isArray(val.certifications) ? val.certifications : [],
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/credentials', requireAuth, async (req, res, next) => {
+    try {
+      const coach = await prisma.coach.findUnique({ where: { userId: req.auth.sub }, select: { id: true } });
+      if (!coach) {
+        return res.status(404).json({ error: { code: 'COACH_NOT_FOUND', message: 'Coach profile not found.' } });
+      }
+      const skills = Array.isArray(req.body?.skills) ? req.body.skills.map((s) => String(s).trim()).filter(Boolean) : [];
+      const certifications = Array.isArray(req.body?.certifications) ? req.body.certifications.map((s) => String(s).trim()).filter(Boolean) : [];
+      const key = `coach_credentials_${coach.id}`;
+      await prisma.academySetting.upsert({
+        where: { key },
+        update: { value: { skills, certifications } },
+        create: { key, value: { skills, certifications } },
+      });
+      res.json({ skills, certifications });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }

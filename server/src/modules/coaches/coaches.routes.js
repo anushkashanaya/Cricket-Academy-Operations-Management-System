@@ -21,10 +21,30 @@ const createCoachSchema = z.object({
 export function createCoachesRouter(prisma) {
   const router = Router();
 
-  // GET /api/coaches - List all registered coaches with live attendance status
-  router.get('/', async (_req, res, next) => {
+  // GET /api/coaches - List all active coaches from Prisma (with fallback if needed)
+  router.get('/', requireAuth, async (_req, res, next) => {
     try {
-      const coaches = store.getCoaches();
+      const dbCoaches = await prisma.coach.findMany({
+        where: { status: 'ACTIVE' },
+        include: {
+          user: { select: { email: true } },
+          rates: { orderBy: { effectiveFrom: 'desc' }, take: 1 },
+          batchAssignments: { include: { batch: { select: { id: true, name: true } } } },
+        },
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+      });
+      const coaches = dbCoaches.map((c) => ({
+        id: c.id,
+        userId: c.userId,
+        firstName: c.firstName,
+        lastName: c.lastName,
+        name: `${c.firstName} ${c.lastName}`.trim(),
+        phone: c.phone,
+        email: c.user?.email ?? null,
+        status: c.status,
+        rate: c.rates[0] ? { type: c.rates[0].type, amount: Number(c.rates[0].amount) } : null,
+        batches: c.batchAssignments.map((b) => b.batch.name),
+      }));
       return res.json({ coaches });
     } catch (err) {
       next(err);
