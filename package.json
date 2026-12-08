@@ -10,7 +10,8 @@
     "dev:server": "npm run dev --workspace server",
     "db:generate": "prisma generate --schema server/prisma/schema.prisma",
     "db:migrate": "prisma migrate dev --schema server/prisma/schema.prisma",
-    "db:seed": "node server/prisma/seed.js"
+    "db:seed": "node server/prisma/seed.js",
+    "db:import-json": "node server/prisma/import-json.js"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

@@ -107,6 +107,8 @@ model Coach {
   status         RecordStatus @default(ACTIVE)
   batchAssignments BatchCoach[]
   sessions       Session[]
+  originalSessions Session[] @relation("SessionOriginalCoach")
+  substituteSessions Session[] @relation("SessionSubstituteCoach")
   attendance     CoachAttendance[]
   leaveRequests  LeaveRequest[]
   rates          CompensationRate[]
@@ -231,12 +233,18 @@ model PaymentReversal {
 }
 
 model Session {
-  id                String @id @default(cuid()) @db.VarChar(30)
-  batchId           String @db.VarChar(30)
-  coachId           String? @db.VarChar(30)
-  batch             Batch @relation(fields: [batchId], references: [id], onDelete: Restrict)
-  coach             Coach? @relation(fields: [coachId], references: [id], onDelete: SetNull)
-  scheduledStart    DateTime
+  id                   String @id @default(cuid()) @db.VarChar(30)
+  batchId              String @db.VarChar(30)
+  coachId              String? @db.VarChar(30)
+  originalCoachId      String? @db.VarChar(30)
+  substituteCoachId    String? @db.VarChar(30)
+  substituteAssignedAt DateTime?
+  substituteAssignedById String? @db.VarChar(30)
+  batch                Batch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  coach                Coach? @relation(fields: [coachId], references: [id], onDelete: SetNull)
+  originalCoach        Coach? @relation("SessionOriginalCoach", fields: [originalCoachId], references: [id], onDelete: SetNull)
+  substituteCoach      Coach? @relation("SessionSubstituteCoach", fields: [substituteCoachId], references: [id], onDelete: SetNull)
+  scheduledStart       DateTime
   scheduledEnd      DateTime
   actualStart       DateTime?
   actualEnd         DateTime?
@@ -313,6 +321,8 @@ model Payroll {
   snapshot    Json
   approvedById String? @db.VarChar(30)
   approvedAt  DateTime?
+  paidById    String? @db.VarChar(30)
+  paidAt      DateTime?
   items       PayrollItem[]
   payments    CoachPayment[]
   createdAt   DateTime @default(now())

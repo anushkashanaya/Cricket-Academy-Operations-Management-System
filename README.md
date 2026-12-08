@@ -1,70 +1,192 @@
-# Sports Academy Operations Management System
+# RX Cricket Academy – Sports Academy Operations Management System
 
-A modular monolith for academy administrators and coaches. The current release has no student or parent sign-in.
+A role-based academy management platform for administrators and coaches. The system centralizes coaching operations, session management, attendance, fees, notifications, leave requests and coach payroll.
 
-## Stack and architecture
+## Tech Stack
 
-- `client/`: React + Vite single-page application, with distinct protected Admin and Coach layouts.
-- `server/`: Express REST API, organized by business module.
-- MySQL 8+: relational storage managed with Prisma migrations. Prisma provides schema-driven migrations and parameterized database operations.
-- Authentication: bcrypt password hashes and short-lived JWTs delivered in HTTP-only, secure-in-production cookies. The API is the authorization boundary; client route guards are for navigation only.
-- Reminder jobs and notification delivery live in the server process. In-app notifications are the first delivery channel; external providers remain optional.
+| Layer | Technologies |
+|---|---|
+| Frontend | React 19, Vite, Tailwind CSS |
+| Backend | Node.js, Express 5 |
+| Database | MySQL 8, Prisma ORM 6 |
+| Authentication | JWT, HTTP-only cookies, bcrypt |
+| UI | React Router, Lucide Icons |
 
-Both payroll paths are separate business calculations: monthly salary and per-session pay. Unconfigured attendance, deduction, and compensation rules must not be inferred by code.
+## Architecture
 
-## Phase 1 setup
+The application uses a modular monolith architecture:
 
-Prerequisites: Node.js with npm, and a running local MySQL 8+ server.
+- `client/` – React frontend with separate Admin and Coach workspaces.
+- `server/` – Express REST API organized into feature modules.
+- `server/prisma/` – Prisma schema, migrations, seed and demo-data import scripts.
+- `server/data/` – Legacy JSON-backed academy data store.
 
-1. Create a local database and account with privileges limited to that database. Example in MySQL:
+**Data persistence:** The existing academy operations include a legacy JSON store, while the newer leave and payroll modules use Prisma with MySQL. The application is transitioning toward centralized database-backed persistence.
 
-   ```sql
-   CREATE DATABASE sports_academy CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-   CREATE USER 'academy_user'@'localhost' IDENTIFIED BY 'choose-a-local-password';
-   GRANT ALL PRIVILEGES ON sports_academy.* TO 'academy_user'@'localhost';
-   ```
+## Core Modules
 
-2. Copy `.env.example` to `.env`, update `DATABASE_URL` with the local credentials, and replace both secret placeholders with independent random values. Never commit `.env`.
-3. Install dependencies with `npm install` from the repository root.
-4. Generate Prisma Client with `npm run db:generate`.
-5. Apply the development schema with `npm run db:migrate -- --name init` from the repository root. This creates a migration and applies it to the configured database.
-6. To create the first staff login, set `ADMIN_EMAIL` and a unique `ADMIN_PASSWORD` (at least 12 characters) in `.env`, then run `npm run db:seed`. You can also set `COACH_EMAIL`, `COACH_PASSWORD`, and `COACH_NAME` to create a Coach login. The seed script hashes passwords with bcrypt and does not print them.
-7. Start the full app with `npm run dev`. The Vite client calls the API on port `4000` using the same host as the page; set `VITE_API_URL` only if your API runs elsewhere. Configure `CLIENT_ORIGIN` and `PORT` if you change the local ports.
+### Admin
+- Academy dashboard and operational overview.
+- Coach and session management.
+- Attendance and leave-request review.
+- Substitute coach identification and assignment.
+- Payroll calculation, review and payment tracking.
+- Fee management, notifications and activity records.
 
-Do not run migrations until the `.env` points to the intended local database. No credentials are included in this repository.
+### Coach
+- Coach dashboard and personal schedule.
+- Attendance records.
+- Leave requests and request status.
+- Notifications and profile management.
+- Earnings and payroll history.
 
-## Staff authentication
+### Leave and Substitute Management
+- Coaches can submit leave requests with dates and reasons.
+- Administrators can approve or reject requests.
+- Affected sessions can be identified for substitute allocation.
+- Substitute suggestions consider leave availability, scheduling conflicts and coach workload.
+- Assigned substitutes receive notifications.
 
-### Current stage: frontend-only (local demo auth)
+### Payroll
+- Supports monthly salary and per-session compensation.
+- Per-session earnings account for sessions conducted by the assigned coach or substitute.
+- Payroll records support adjustments, approval and paid status tracking.
+- Coaches can view their earnings history.
 
-Database and API auth are deferred for a later stage. Until then, the client uses **local demo auth** (session stored in `sessionStorage`).
+## Prerequisites
 
-1. From the repository root: `npm run dev:client`
-2. Open `http://localhost:5173/login`
-3. Sign in with one of these local-only accounts:
+- Node.js and npm
+- MySQL 8+
+- Git
 
-| Role  | Email                     | Password         |
-|-------|---------------------------|------------------|
-| Admin | `admin@rxcricket.local`   | `AdminDemo123!`  |
-| Coach | `coach@rxcricket.local`   | `CoachDemo123!`  |
+## Local Setup
 
-These credentials exist only in the frontend for UI development. They are not production accounts.
+### 1. Clone the repository
 
-To switch to the real Express/JWT API later, set `VITE_AUTH_MODE=api` in a client env file and run the server with a configured database.
+```bash
+git clone https://github.com/anushkashanaya/Cricket-Academy-Operations-Management-System.git
+cd Cricket-Academy-Operations-Management-System
+```
 
-### Future stage: API authentication
+### 2. Install dependencies
 
-When the database stage begins, `/login` will authenticate against the Express API. Passwords will be verified against bcrypt hashes in MySQL; successful login will set a short-lived JWT in an HTTP-only, same-site cookie. The API derives the role from the stored account and protects Admin and Coach routes separately. Login attempts are rate-limited. Initial Admin/Coach accounts will be provisioned through the local seed script above.
+```bash
+npm install
+```
 
-The dashboard layouts are role-specific. Until database-backed feature modules are implemented, operational counts are explicitly marked as preview data and module pages explain their setup status.
+### 3. Configure environment variables
 
-## Initial schema
+Copy `.env.example` to `.env` in the project root.
 
-See `docs/architecture.md` for entity relationships, permission boundaries, decisions still needing academy policy, and the phased delivery plan. The Prisma schema is in `server/prisma/schema.prisma`.
+Configure the database connection and required secrets:
 
-## Security and operations
+```env
+DATABASE_URL="mysql://username:password@localhost:3306/sports_academy"
+JWT_SECRET="your-random-secret-at-least-32-characters"
+COOKIE_SECRET="your-cookie-secret"
+CLIENT_ORIGIN="http://localhost:5173"
+PORT=4000
+```
 
-- Keep secrets in environment variables; never expose them through Vite variables.
-- Use HTTPS in production so authentication cookies can be `Secure` and `SameSite` configured appropriately.
-- Back up MySQL regularly and test restore procedures before relying on them. A practical baseline is encrypted, off-host daily backups with retention and periodic restore checks.
-- Seed scripts must create only development data and must not embed production credentials.
+Use URL encoding for special characters in database credentials. Never commit `.env` or expose secrets through frontend environment variables.
+
+### 4. Create the database
+
+Create the database in MySQL:
+
+```sql
+CREATE DATABASE sports_academy
+CHARACTER SET utf8mb4
+COLLATE utf8mb4_unicode_ci;
+```
+
+### 5. Generate Prisma Client and apply migrations
+
+Run these commands from the repository root:
+
+```bash
+npm run db:generate
+npm run db:migrate
+```
+
+Ensure `DATABASE_URL` points to the intended database before applying migrations.
+
+### 6. Create staff accounts
+
+Configure the following variables in `.env`:
+
+```env
+ADMIN_EMAIL="admin@example.com"
+ADMIN_PASSWORD="your-secure-password"
+```
+
+Optional coach account:
+
+```env
+COACH_EMAIL="coach@example.com"
+COACH_PASSWORD="your-secure-password"
+COACH_NAME="Academy Coach"
+```
+
+Passwords must contain at least 12 characters.
+
+Run:
+
+```bash
+npm run db:seed
+```
+
+The seed script provisions staff accounts; it does not import the entire academy demo dataset.
+
+### 7. Optional: Import existing demo data
+
+To import the existing JSON academy records into MySQL:
+
+```bash
+npm run db:import-json
+```
+
+Set `DEMO_IMPORT_PASSWORD` in `.env` before importing if you want to specify the password assigned to imported demo accounts.
+
+This is intended for local development/demo data, not production data.
+
+### 8. Start the application
+
+```bash
+npm run dev
+```
+
+Default local addresses:
+
+- Frontend: `http://localhost:5173`
+- Backend: `http://localhost:4000`
+- API health check: `http://localhost:4000/api/health`
+
+The application uses separate Admin and Coach workspaces. Staff accounts are provisioned by the administrator.
+
+## Available Scripts
+
+| Command | Description |
+|---|---|
+| `npm run dev` | Start frontend and backend |
+| `npm run dev:client` | Start frontend only |
+| `npm run dev:server` | Start backend only |
+| `npm run db:generate` | Generate Prisma Client |
+| `npm run db:migrate` | Apply development migrations |
+| `npm run db:seed` | Create configured staff accounts |
+| `npm run db:import-json` | Import legacy JSON demo data into MySQL |
+
+## Security
+
+- Passwords are hashed using bcrypt.
+- Authentication uses JWTs delivered through HTTP-only cookies.
+- Admin and Coach access is role-based.
+- API authorization is enforced on the server.
+- Environment secrets and database credentials must remain private.
+- Use HTTPS and secure cookie settings in production.
+- Back up the database regularly.
+
+## Repository
+
+**GitHub:** https://github.com/anushkashanaya/Cricket-Academy-Operations-Management-System
+

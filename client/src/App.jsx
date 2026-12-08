@@ -6,6 +6,10 @@ import {
   LogOut, Menu, ShieldCheck, UserRound, Users, Wallet, X,
 } from 'lucide-react';
 import { useAuth } from './context/AuthContext.jsx';
+import CoachLeavePage from './pages/CoachLeavePage.jsx';
+import AdminAttendanceLeavePage from './pages/AdminAttendanceLeavePage.jsx';
+import AdminPayrollPage from './pages/AdminPayrollPage.jsx';
+import CoachEarningsPage from './pages/CoachEarningsPage.jsx';
 import NotificationsCenter from './components/NotificationsCenter.jsx';
 import CoachesDashboard from './components/CoachesDashboard.jsx';
 import AdminOverview from './components/AdminOverview.jsx';
@@ -79,8 +83,8 @@ function App() {
         <Route path="fees" element={<AdminFees />} />
         <Route path="coaches" element={<CoachesDashboard />} />
         <Route path="sessions" element={<AdminSessions />} />
-        <Route path="attendance" element={<AdminAttendance />} />
-        <Route path="payroll" element={<AdminSection name="Payroll" description="Review salary and session-based payroll periods." icon={Wallet} />} />
+        <Route path="attendance" element={<AdminAttendanceLeavePage />} />
+        <Route path="payroll" element={<AdminPayrollPage />} />
         <Route path="reports" element={<AdminActivityLog />} />
         {/* Players navigation item preserved at absolute bottom of admin bar */}
         <Route path="players" element={<AdminSection name="Players" description="Player records and academy assignments." icon={Users} />} />
@@ -93,9 +97,9 @@ function App() {
         <Route index element={<CoachOverview />} />
         <Route path="schedule" element={<CoachSchedule />} />
         <Route path="attendance" element={<CoachAttendance />} />
-        <Route path="leave" element={<CoachSection name="Leave requests" description="Request leave and follow decisions from the academy admin." icon={Clock3} />} />
+        <Route path="leave" element={<CoachLeavePage />} />
         <Route path="batches" element={<CoachSection name="My batches & players" description="Players and groups assigned to your coaching schedule." icon={Users} />} />
-        <Route path="earnings" element={<CoachSection name="My earnings" description="Your approved payroll statements and payment history." icon={Wallet} />} />
+        <Route path="earnings" element={<CoachEarningsPage />} />
         <Route path="notifications" element={<CoachNotifications />} />
         <Route path="profile" element={<CoachProfile />} />
       </Route>

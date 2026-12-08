@@ -6,6 +6,8 @@ import { PrismaClient } from '@prisma/client';
 import { fileURLToPath } from 'node:url';
 
 import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { createLeaveRouter } from './modules/leave/leave.routes.js';
+import { createPayrollRouter } from './modules/payroll/payroll.routes.js';
 import { createCoachesRouter } from './modules/coaches/coaches.routes.js';
 import { createSessionsRouter } from './modules/sessions/sessions.routes.js';
 import { createAttendanceRouter } from './modules/attendance/attendance.routes.js';
@@ -42,6 +44,9 @@ app.use(cookieParser(process.env.COOKIE_SECRET));
 
 // Register API routers
 app.use('/api/auth', createAuthRouter(prisma));
+app.use('/api/leave', createLeaveRouter(prisma));
+app.use('/api/payroll', createPayrollRouter(prisma));
+app.use('/api/notifications', createNotificationsRouter(prisma));
 app.use('/api/profile', createProfileRouter(prisma));
 app.use('/api/coaches', createCoachesRouter(prisma));
 app.use('/api/sessions', createSessionsRouter());

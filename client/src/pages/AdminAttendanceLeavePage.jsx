@@ -1,0 +1,347 @@
+import { useEffect, useState } from 'react';
+import { CalendarDays, Check, UserCheck, Users, AlertTriangle, X } from 'lucide-react';
+import api from '../services/api.js';
+
+const STATUS_BADGE = {
+  PENDING: { label: 'Pending', cls: 'live' },
+  APPROVED: { label: 'Approved', cls: 'done' },
+  REJECTED: { label: 'Rejected', cls: 'rose' },
+  CANCELLED: { label: 'Cancelled', cls: 'next' },
+};
+
+export default function AdminAttendanceLeavePage() {
+  const [requests, setRequests] = useState([]);
+  const [filter, setFilter] = useState('ALL');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [remarks, setRemarks] = useState({});
+  const [selectedLeave, setSelectedLeave] = useState(null);
+  const [affectedSessions, setAffectedSessions] = useState([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [manualChoice, setManualChoice] = useState({});
+  const [assigningId, setAssigningId] = useState('');
+
+  async function loadRequests() {
+    setLoading(true);
+    setError('');
+    try {
+      const params = filter !== 'ALL' ? { status: filter } : {};
+      const { data } = await api.get('/leave', { params });
+      setRequests(data.requests ?? []);
+    } catch (err) {
+      setError(err.response?.data?.error?.message ?? 'Could not load leave requests.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadRequests();
+  }, [filter]);
+
+  async function handleReview(id, status) {
+    setError('');
+    setNotice('');
+    try {
+      await api.patch(`/leave/${id}/review`, {
+        status,
+        reviewNote: remarks[id] || undefined,
+      });
+      setNotice(`Leave request ${status.toLowerCase()}. Coach has been notified.`);
+      await loadRequests();
+      if (status === 'APPROVED') {
+        await openSubstituteFinder(id);
+      }
+    } catch (err) {
+      setError(err.response?.data?.error?.message ?? 'Failed to review leave request.');
+    }
+  }
+
+  async function openSubstituteFinder(leaveId) {
+    setLoadingSessions(true);
+    setError('');
+    try {
+      const { data } = await api.get(`/leave/${leaveId}/affected-sessions`);
+      setSelectedLeave(data.leave);
+      setAffectedSessions(data.sessions ?? []);
+    } catch (err) {
+      setError(err.response?.data?.error?.message ?? 'Could not load affected sessions.');
+    } finally {
+      setLoadingSessions(false);
+    }
+  }
+
+  async function handleAssignSubstitute(sessionId, substituteCoachId) {
+    if (!substituteCoachId) return;
+    setAssigningId(sessionId);
+    setError('');
+    setNotice('');
+    try {
+      await api.post(`/leave/sessions/${sessionId}/assign-substitute`, { substituteCoachId });
+      setNotice('Substitute coach assigned and notified.');
+      if (selectedLeave) {
+        await openSubstituteFinder(selectedLeave.id);
+      }
+      await loadRequests();
+    } catch (err) {
+      setError(err.response?.data?.error?.message ?? 'Failed to assign substitute.');
+    } finally {
+      setAssigningId('');
+    }
+  }
+
+  return (
+    <main className="section-content">
+      <div className="section-heading">
+        <span className="section-icon"><Check size={22} /></span>
+        <div>
+          <span className="page-eyebrow">RX CRICKET ACADEMY · ADMIN</span>
+          <h1>Attendance &amp; Leave Management</h1>
+          <p>Review coach leave requests, inspect affected sessions, and assign eligible substitute coaches.</p>
+        </div>
+      </div>
+
+      {error && <div className="login-error" role="alert" style={{ marginBottom: 16 }}>{error}</div>}
+      {notice && (
+        <div className="preview-alert" role="status" style={{ marginBottom: 16 }}>
+          <span className="preview-light" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
+        {['ALL', 'PENDING', 'APPROVED', 'REJECTED'].map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => setFilter(tab)}
+            className={filter === tab ? 'admin-action' : 'welcome-actions'}
+            style={
+              filter === tab
+                ? undefined
+                : { height: 40, padding: '0 16px', border: '1px solid #d4ded6', borderRadius: 8, background: '#fff' }
+            }
+          >
+            {tab === 'ALL' ? 'All requests' : tab.charAt(0) + tab.slice(1).toLowerCase()}
+          </button>
+        ))}
+      </div>
+
+      <section className="admin-panel" style={{ padding: 24, marginBottom: 24 }}>
+        <div className="panel-title-row" style={{ padding: '0 0 16px' }}>
+          <div>
+            <h2>Coach leave requests</h2>
+            <p>Approving leave does not auto-cancel sessions; assign substitutes below</p>
+          </div>
+        </div>
+
+        {loading ? (
+          <p style={{ color: '#6b8273' }}>Loading leave requests…</p>
+        ) : requests.length === 0 ? (
+          <div style={{ padding: '24px 0', color: '#6b8273' }}>No leave requests found for this filter.</div>
+        ) : (
+          <div style={{ display: 'grid', gap: 14 }}>
+            {requests.map((lr) => {
+              const badge = STATUS_BADGE[lr.status] ?? { label: lr.status, cls: 'next' };
+              return (
+                <article
+                  key={lr.id}
+                  style={{
+                    border: '1px solid #e5ede7',
+                    borderRadius: 10,
+                    padding: 18,
+                    display: 'grid',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '1.0625rem' }}>
+                          {lr.coach.firstName} {lr.coach.lastName}
+                        </strong>
+                        <span className={`session-tag ${badge.cls}`}>{badge.label}</span>
+                        {lr.status === 'APPROVED' && lr.awaitingSubstituteCount > 0 && (
+                          <span className="session-tag live" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <AlertTriangle size={13} /> {lr.awaitingSubstituteCount} session(s) awaiting substitute
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ color: '#5d7465', fontSize: '0.875rem', marginTop: 4 }}>
+                        <CalendarDays size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
+                        {new Date(lr.startsAt).toLocaleDateString()} – {new Date(lr.endsAt).toLocaleDateString()}
+                        {lr.coach.user?.email ? ` · ${lr.coach.user.email}` : ''}
+                      </div>
+                      <p style={{ margin: '8px 0 0', color: '#1f3b2b' }}>{lr.reason}</p>
+                      {lr.affectedSessions?.length > 0 && (
+                        <p style={{ margin: '6px 0 0', fontSize: '0.875rem', color: '#6b8273' }}>
+                          Assigned sessions in period: <strong>{lr.affectedSessions.length}</strong>
+                        </p>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      {lr.status === 'PENDING' && (
+                        <>
+                          <input
+                            type="text"
+                            placeholder="Optional remark"
+                            value={remarks[lr.id] ?? ''}
+                            onChange={(e) => setRemarks((prev) => ({ ...prev, [lr.id]: e.target.value }))}
+                            style={{ height: 38, padding: '0 10px', border: '1px solid #d4ded6', borderRadius: 6 }}
+                          />
+                          <button type="button" className="admin-action" style={{ height: 38 }} onClick={() => handleReview(lr.id, 'APPROVED')}>
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReview(lr.id, 'REJECTED')}
+                            style={{
+                              height: 38,
+                              padding: '0 14px',
+                              border: '1px solid #e5c9c5',
+                              background: '#fff6f5',
+                              color: '#a82e22',
+                              borderRadius: 8,
+                              fontWeight: 600,
+                            }}
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+                      {lr.status === 'APPROVED' && (
+                        <button
+                          type="button"
+                          onClick={() => openSubstituteFinder(lr.id)}
+                          style={{
+                            height: 38,
+                            padding: '0 14px',
+                            border: '1px solid #cce0d2',
+                            background: '#f7faf8',
+                            color: '#194a34',
+                            borderRadius: 8,
+                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                          }}
+                        >
+                          <Users size={15} /> Smart Substitute Finder
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {selectedLeave && (
+        <section className="admin-panel" style={{ padding: 24 }}>
+          <div className="panel-title-row" style={{ padding: '0 0 16px' }}>
+            <div>
+              <h2>
+                Affected sessions for {selectedLeave.coach.firstName} {selectedLeave.coach.lastName}
+              </h2>
+              <p>
+                {new Date(selectedLeave.startsAt).toLocaleDateString()} – {new Date(selectedLeave.endsAt).toLocaleDateString()} · Eligible coaches ranked least busy first
+              </p>
+            </div>
+            <button type="button" onClick={() => setSelectedLeave(null)} style={{ border: 0, background: 'transparent' }} aria-label="Close">
+              <X size={20} />
+            </button>
+          </div>
+
+          {loadingSessions ? (
+            <p style={{ color: '#6b8273' }}>Finding eligible substitutes…</p>
+          ) : affectedSessions.length === 0 ? (
+            <div style={{ padding: '16px 0', color: '#6b8273' }}>No scheduled sessions fall within this leave period.</div>
+          ) : (
+            <div style={{ display: 'grid', gap: 16 }}>
+              {affectedSessions.map((sess) => (
+                <article key={sess.id} style={{ border: '1px solid #e5ede7', borderRadius: 10, padding: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+                    <div>
+                      <strong style={{ fontSize: '1rem' }}>{sess.batch.name}</strong>
+                      <div style={{ color: '#5d7465', fontSize: '0.875rem', marginTop: 2 }}>
+                        {new Date(sess.scheduledStart).toLocaleString()} – {new Date(sess.scheduledEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </div>
+                    </div>
+                    {sess.substituteCoach ? (
+                      <span className="session-tag done" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <UserCheck size={14} /> Substitute: {sess.substituteCoach.firstName} {sess.substituteCoach.lastName}
+                      </span>
+                    ) : (
+                      <span className="session-tag live">Awaiting substitute</span>
+                    )}
+                  </div>
+
+                  {sess.suggestions.length === 0 ? (
+                    <div style={{ color: '#a82e22', fontSize: '0.875rem', background: '#fff5f4', padding: '10px 12px', borderRadius: 8 }}>
+                      No eligible substitute coach is available for this time slot (all active coaches are either on leave or booked).
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gap: 10 }}>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span style={{ fontSize: '0.875rem', color: '#5d7465', fontWeight: 600 }}>Suggested (least busy):</span>
+                        {sess.suggestions.slice(0, 3).map((sug) => (
+                          <button
+                            key={sug.coachId}
+                            type="button"
+                            disabled={assigningId === sess.id}
+                            onClick={() => handleAssignSubstitute(sess.id, sug.coachId)}
+                            style={{
+                              border: '1px solid #cce0d2',
+                              background: '#f7faf8',
+                              color: '#194a34',
+                              borderRadius: 8,
+                              padding: '8px 12px',
+                              fontSize: '0.875rem',
+                              fontWeight: 600,
+                            }}
+                          >
+                            Assign {sug.name} ({sug.daySessions} today · {sug.weekSessions} this week)
+                          </button>
+                        ))}
+                      </div>
+
+                      {sess.suggestions.length > 3 && (
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <select
+                            value={manualChoice[sess.id] ?? ''}
+                            onChange={(e) => setManualChoice((prev) => ({ ...prev, [sess.id]: e.target.value }))}
+                            style={{ height: 38, padding: '0 10px', border: '1px solid #d4ded6', borderRadius: 6 }}
+                          >
+                            <option value="">Select another eligible coach…</option>
+                            {sess.suggestions.slice(3).map((sug) => (
+                              <option key={sug.coachId} value={sug.coachId}>
+                                {sug.name} ({sug.daySessions} today · {sug.weekSessions} this week)
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="admin-action"
+                            style={{ height: 38 }}
+                            disabled={!manualChoice[sess.id] || assigningId === sess.id}
+                            onClick={() => handleAssignSubstitute(sess.id, manualChoice[sess.id])}
+                          >
+                            Assign selected
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
