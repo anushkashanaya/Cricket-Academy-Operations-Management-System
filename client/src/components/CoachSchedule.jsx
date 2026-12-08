@@ -1,33 +1,53 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays, Check, Clock3, Dumbbell, MapPin, Play, X,
+  CalendarDays, Check, Clock3, MapPin, Play, X,
 } from 'lucide-react';
 import { getMySessions, startSession, completeSession } from '../services/sessionService.js';
+import PaginationControls from './PaginationControls.jsx';
+
+const PAGE_SIZE = 15;
 
 export default function CoachSchedule() {
   const [sessions, setSessions] = useState([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [noticeType, setNoticeType] = useState('success');
+  const abortRef = useRef(null);
 
-  const loadSessions = async () => {
+  const loadSessions = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const data = await getMySessions();
-      setSessions(data || []);
+      const data = await getMySessions({ signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setSessions(Array.isArray(data) ? data : []);
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load my sessions', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadSessions();
     const handleUpdate = () => loadSessions();
     window.addEventListener('academy:sessions-updated', handleUpdate);
-    return () => window.removeEventListener('academy:sessions-updated', handleUpdate);
-  }, []);
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      window.removeEventListener('academy:sessions-updated', handleUpdate);
+    };
+  }, [loadSessions]);
 
   const handleStart = async (id, title) => {
     try {
@@ -53,10 +73,21 @@ export default function CoachSchedule() {
     }
   };
 
-  const filtered = sessions.filter((s) => {
-    if (statusFilter === 'ALL') return true;
-    return s.status === statusFilter;
-  });
+  const filtered = useMemo(() => {
+    if (statusFilter === 'ALL') return sessions;
+    return sessions.filter((s) => s.status === statusFilter);
+  }, [sessions, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedSessions = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, safePage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter]);
 
   return (
     <main className="section-content coach-section-content">
@@ -112,7 +143,7 @@ export default function CoachSchedule() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((s) => (
+                {paginatedSessions.map((s) => (
                   <tr key={s.id} className="coaches-table-row">
                     <td>
                       <strong>{s.title}</strong>
@@ -172,6 +203,19 @@ export default function CoachSchedule() {
             </table>
           </div>
         )}
+        <div className="coaches-panel-footer">
+          <div className="footer-summary">
+            Showing <strong>{paginatedSessions.length}</strong> of <strong>{filtered.length}</strong> assigned sessions
+          </div>
+          <PaginationControls
+            currentPage={safePage}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setCurrentPage}
+            itemLabel="sessions"
+          />
+        </div>
       </section>
 
       {notice && (

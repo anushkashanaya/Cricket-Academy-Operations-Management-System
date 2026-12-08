@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays, Check, Clock3, Dumbbell, Filter, MapPin,
-  Play, Plus, RotateCcw, Search, Trash2, UserCheck, X,
+  CalendarDays, Check, Clock3, MapPin,
+  Play, Plus, Search, X,
 } from 'lucide-react';
 import {
   cancelSession,
@@ -12,6 +12,9 @@ import {
   updateSession,
 } from '../services/sessionService.js';
 import { getCoaches } from '../services/coachService.js';
+import PaginationControls from './PaginationControls.jsx';
+
+const PAGE_SIZE = 15;
 
 export default function AdminSessions() {
   const [sessions, setSessions] = useState([]);
@@ -21,8 +24,10 @@ export default function AdminSessions() {
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCoachId, setSelectedCoachId] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
   const [notice, setNotice] = useState('');
   const [noticeType, setNoticeType] = useState('success');
+  const abortRef = useRef(null);
 
   // Modal states
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -31,7 +36,7 @@ export default function AdminSessions() {
   const [selectedSession, setSelectedSession] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -45,23 +50,34 @@ export default function AdminSessions() {
     description: '',
   });
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       const [sessionList, coachList] = await Promise.all([
-        getSessions(),
-        getCoaches(),
+        getSessions({}, { signal: controller.signal }),
+        getCoaches({ signal: controller.signal }),
       ]);
-      setSessions(sessionList || []);
-      setCoaches(coachList || []);
-      if (coachList && coachList.length > 0 && !formData.coachId) {
-        setFormData((prev) => ({ ...prev, coachId: coachList[0].id }));
+      if (controller.signal.aborted) return;
+      setSessions(Array.isArray(sessionList) ? sessionList : []);
+      const safeCoaches = Array.isArray(coachList) ? coachList : [];
+      setCoaches(safeCoaches);
+      if (safeCoaches.length > 0) {
+        setFormData((prev) => (prev.coachId ? prev : { ...prev, coachId: safeCoaches[0].id }));
       }
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load training sessions', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -69,26 +85,29 @@ export default function AdminSessions() {
     window.addEventListener('academy:sessions-updated', handleUpdate);
     window.addEventListener('academy:coaches-updated', handleUpdate);
     return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
       window.removeEventListener('academy:sessions-updated', handleUpdate);
       window.removeEventListener('academy:coaches-updated', handleUpdate);
     };
-  }, []);
+  }, [loadData]);
 
   // Summary counts
   const ongoingCount = useMemo(() => sessions.filter((s) => s.status === 'Ongoing').length, [sessions]);
   const upcomingCount = useMemo(() => sessions.filter((s) => s.status === 'Upcoming').length, [sessions]);
   const completedCount = useMemo(() => sessions.filter((s) => s.status === 'Completed').length, [sessions]);
-  const cancelledCount = useMemo(() => sessions.filter((s) => s.status === 'Cancelled').length, [sessions]);
 
   // Filtering
   const filteredSessions = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
     return sessions.filter((s) => {
       const matchesSearch =
-        searchQuery.trim() === '' ||
-        s.title.toLowerCase().includes(searchQuery.toLowerCase().trim()) ||
-        s.coachName?.toLowerCase().includes(searchQuery.toLowerCase().trim()) ||
-        s.batchName?.toLowerCase().includes(searchQuery.toLowerCase().trim()) ||
-        s.location?.toLowerCase().includes(searchQuery.toLowerCase().trim());
+        q === '' ||
+        s.title.toLowerCase().includes(q) ||
+        s.coachName?.toLowerCase().includes(q) ||
+        s.batchName?.toLowerCase().includes(q) ||
+        s.location?.toLowerCase().includes(q);
 
       const matchesStatus = statusFilter === 'ALL' || s.status === statusFilter;
       const matchesType = typeFilter === 'ALL' || s.trainingType === typeFilter;
@@ -97,6 +116,17 @@ export default function AdminSessions() {
       return matchesSearch && matchesStatus && matchesType && matchesCoach;
     });
   }, [sessions, searchQuery, statusFilter, typeFilter, selectedCoachId]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredSessions.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedSessions = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredSessions.slice(start, start + PAGE_SIZE);
+  }, [filteredSessions, safePage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, typeFilter, selectedCoachId]);
 
   // Create Session
   const handleCreateSubmit = async (e) => {
@@ -392,7 +422,7 @@ export default function AdminSessions() {
                 </tr>
               </thead>
               <tbody>
-                {filteredSessions.map((session) => (
+                {paginatedSessions.map((session) => (
                   <tr key={session.id} className="coaches-table-row">
                     <td>
                       <div className="session-title-cell">
@@ -492,8 +522,16 @@ export default function AdminSessions() {
 
         <div className="coaches-panel-footer">
           <div className="footer-summary">
-            Showing <strong>{filteredSessions.length}</strong> of <strong>{sessions.length}</strong> training sessions
+            Showing <strong>{paginatedSessions.length}</strong> of <strong>{filteredSessions.length}</strong> training sessions
           </div>
+          <PaginationControls
+            currentPage={safePage}
+            totalPages={totalPages}
+            totalItems={filteredSessions.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setCurrentPage}
+            itemLabel="sessions"
+          />
         </div>
       </section>
 

@@ -84,6 +84,10 @@ model User {
   id           String   @id @default(cuid()) @db.VarChar(30)
   email        String   @unique @db.VarChar(254)
   passwordHash String   @db.VarChar(255)
+  displayName  String?  @db.VarChar(150)
+  phone        String?  @db.VarChar(30)
+  dateOfBirth  DateTime? @db.Date
+  address      String?  @db.VarChar(500)
   role         Role
   status       RecordStatus @default(ACTIVE)
   coach        Coach?

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays,
-  Check, ChevronDown, CircleDollarSign, Clock3, Dumbbell, LayoutDashboard,
-  LogOut, Menu, Settings, ShieldCheck, UserRound, Users, Wallet, X,
+  Activity, ArrowRight, Bell, CalendarDays,
+  Check, ChevronDown, ChevronUp, CircleDollarSign, Clock3, Dumbbell, LayoutDashboard,
+  LogOut, Menu, ShieldCheck, UserRound, Users, Wallet, X,
 } from 'lucide-react';
 import { useAuth } from './context/AuthContext.jsx';
 import NotificationsCenter from './components/NotificationsCenter.jsx';
@@ -13,6 +13,7 @@ import AdminSessions from './components/AdminSessions.jsx';
 import AdminAttendance from './components/AdminAttendance.jsx';
 import AdminFees from './components/AdminFees.jsx';
 import AdminActivityLog from './components/AdminActivityLog.jsx';
+import ProfilePage from './components/ProfilePage.jsx';
 
 import CoachOverview from './components/CoachOverview.jsx';
 import CoachSchedule from './components/CoachSchedule.jsx';
@@ -83,7 +84,8 @@ function App() {
         <Route path="reports" element={<AdminActivityLog />} />
         {/* Players navigation item preserved at absolute bottom of admin bar */}
         <Route path="players" element={<AdminSection name="Players" description="Player records and academy assignments." icon={Users} />} />
-        <Route path="settings" element={<AdminSection name="Settings" description="Configure academy policies and account settings." icon={Settings} />} />
+        <Route path="profile" element={<ProfilePage />} />
+        <Route path="settings" element={<Navigate to="/admin" replace />} />
       </Route>
 
       {/* Coach Protected Routes */}
@@ -225,14 +227,65 @@ function LoginPage() {
   );
 }
 
+function getInitials(name) {
+  if (!name) return 'U';
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+  return parts[0].slice(0, 2).toUpperCase();
+}
+
 function Sidebar({ role }) {
   const links = role === 'ADMIN' ? adminLinks : coachLinks;
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef(null);
+  const accountTriggerRef = useRef(null);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const display = user?.displayName ?? user?.email?.split('@')[0]?.replace(/[._-]/g, ' ') ?? (role === 'ADMIN' ? 'Administrator' : 'Coach');
+  const profilePath = role === 'ADMIN' ? '/admin/profile' : '/coach/profile';
+  const isProfileRoute = location.pathname === profilePath;
+
+  useEffect(() => {
+    setAccountMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return undefined;
+
+    function handleClickOutside(event) {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(event.target)) {
+        setAccountMenuOpen(false);
+      }
+    }
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setAccountMenuOpen(false);
+        accountTriggerRef.current?.focus();
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [accountMenuOpen]);
+
+  function handleOpenProfile() {
+    setAccountMenuOpen(false);
+    setMobileOpen(false);
+    navigate(profilePath);
+  }
 
   async function handleLogout() {
+    setAccountMenuOpen(false);
+    setMobileOpen(false);
     await logout();
     navigate('/login', { replace: true });
   }
@@ -255,52 +308,75 @@ function Sidebar({ role }) {
           </div>
           <ChevronDown size={15} />
         </div>
-        <div className="portal-nav-label">{role === 'ADMIN' ? 'ACADEMY' : 'MY WORKSPACE'}</div>
-        <nav className="portal-nav">
-          {links.map(([label, path, Icon]) => (
-            <NavLink
-              key={path}
-              to={path}
-              end={path === '/admin' || path === '/coach'}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) => `portal-nav-link ${isActive ? 'selected' : ''}`}
+        <div className="portal-nav-scroll">
+          <div className="portal-nav-label">{role === 'ADMIN' ? 'ACADEMY' : 'MY WORKSPACE'}</div>
+          <nav className="portal-nav">
+            {links.map(([label, path, Icon]) => (
+              <NavLink
+                key={path}
+                to={path}
+                end={path === '/admin' || path === '/coach'}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) => `portal-nav-link ${isActive ? 'selected' : ''}`}
+              >
+                <Icon size={17} strokeWidth={1.8} />
+                <span>{label}</span>
+                {label === 'Packages & renewals' && role === 'ADMIN' && <i>8</i>}
+              </NavLink>
+            ))}
+          </nav>
+          {role === 'COACH' && (
+            <div className="coach-sidebar-note">
+              <div className="availability-led" />
+              <span>
+                <strong>Ready for practice?</strong>
+                <small>Status: {user?.status || 'Free'}</small>
+              </span>
+            </div>
+          )}
+        </div>
+        <div className="sidebar-account-wrap" ref={accountMenuRef}>
+          {accountMenuOpen && (
+            <div
+              className="sidebar-profile-dropdown"
+              role="menu"
+              aria-label="Account options"
             >
-              <Icon size={17} strokeWidth={1.8} />
-              <span>{label}</span>
-              {label === 'Packages & renewals' && role === 'ADMIN' && <i>8</i>}
-            </NavLink>
-          ))}
-        </nav>
-        {role === 'ADMIN' && (
-          <>
-            <div className="portal-nav-label settings-label">PREFERENCES</div>
-            <NavLink
-              to="/admin/settings"
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) => `portal-nav-link ${isActive ? 'selected' : ''}`}
-            >
-              <Settings size={17} strokeWidth={1.8} />
-              <span>Settings</span>
-            </NavLink>
-          </>
-        )}
-        {role === 'COACH' && (
-          <div className="coach-sidebar-note">
-            <div className="availability-led" />
-            <span>
-              <strong>Ready for practice?</strong>
-              <small>Status: {user?.status || 'Free'}</small>
-            </span>
-          </div>
-        )}
-        <div className="sidebar-account">
-          <div className="account-avatar">{display.slice(0, 1).toUpperCase()}</div>
-          <div className="account-name">
-            <strong>{display}</strong>
-            <small>{role === 'ADMIN' ? 'Academy admin' : 'Coach'}</small>
-          </div>
-          <button type="button" onClick={handleLogout} title="Sign out" aria-label="Sign out">
-            <LogOut size={16} />
+              <button
+                type="button"
+                role="menuitem"
+                className={`sidebar-dropdown-item ${isProfileRoute ? 'active' : ''}`}
+                onClick={handleOpenProfile}
+              >
+                <UserRound size={16} />
+                <span>Profile</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="sidebar-dropdown-item danger"
+                onClick={handleLogout}
+              >
+                <LogOut size={16} />
+                <span>Log out</span>
+              </button>
+            </div>
+          )}
+          <button
+            ref={accountTriggerRef}
+            type="button"
+            className={`sidebar-account-trigger ${accountMenuOpen ? 'open' : ''}`}
+            onClick={() => setAccountMenuOpen((prev) => !prev)}
+            aria-haspopup="menu"
+            aria-expanded={accountMenuOpen}
+            aria-label="Account menu"
+          >
+            <div className="account-avatar">{getInitials(display)}</div>
+            <div className="account-name">
+              <strong>{display}</strong>
+              <small>{role === 'ADMIN' ? 'Admin' : 'Coach'}</small>
+            </div>
+            <ChevronUp size={16} className="account-chevron" aria-hidden="true" />
           </button>
         </div>
       </aside>
@@ -342,7 +418,8 @@ function PortalHeader({ role, title }) {
 
 function AdminLayout() {
   const location = useLocation();
-  const title = adminLinks.find(([, path]) => path === location.pathname)?.[0] ?? (location.pathname.endsWith('settings') ? 'Settings' : 'Overview');
+  const title = adminLinks.find(([, path]) => path === location.pathname)?.[0]
+    ?? (location.pathname.endsWith('/profile') ? 'Profile' : 'Overview');
   return (
     <div className="portal-frame admin-frame">
       <Sidebar role="ADMIN" />

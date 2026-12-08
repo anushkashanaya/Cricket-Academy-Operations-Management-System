@@ -91,16 +91,20 @@ export function getStoredSessions() {
   }
 }
 
-export function saveStoredSessions(sessions) {
+export function cacheStoredSessions(sessions) {
   try {
     sessionStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(sessions));
-    window.dispatchEvent(new CustomEvent('academy:sessions-updated', { detail: sessions }));
   } catch (error) {
-    console.error('Failed to save sessions', error);
+    console.error('Failed to cache sessions', error);
   }
 }
 
-export async function getSessions(filters = {}) {
+export function saveStoredSessions(sessions) {
+  cacheStoredSessions(sessions);
+  window.dispatchEvent(new CustomEvent('academy:sessions-updated', { detail: sessions }));
+}
+
+export async function getSessions(filters = {}, { signal } = {}) {
   try {
     const params = new URLSearchParams();
     if (filters.status && filters.status !== 'ALL') params.set('status', filters.status);
@@ -108,12 +112,14 @@ export async function getSessions(filters = {}) {
     if (filters.date) params.set('date', filters.date);
     if (filters.search) params.set('search', filters.search);
 
-    const response = await api.get(`/sessions?${params.toString()}`);
+    const response = await api.get(`/sessions?${params.toString()}`, { signal });
     if (response?.data?.sessions) {
-      saveStoredSessions(response.data.sessions);
+      cacheStoredSessions(response.data.sessions);
       return response.data.sessions;
     }
-  } catch {}
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
+  }
 
   let list = getStoredSessions();
   if (filters.status && filters.status !== 'ALL') {
@@ -129,13 +135,15 @@ export async function getSessions(filters = {}) {
   return list;
 }
 
-export async function getMySessions() {
+export async function getMySessions({ signal } = {}) {
   try {
-    const response = await api.get('/sessions/my');
+    const response = await api.get('/sessions/my', { signal });
     if (response?.data?.sessions) {
       return response.data.sessions;
     }
-  } catch {}
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
+  }
 
   // Fallback: match coach-1 for local demo
   const all = getStoredSessions();
@@ -147,6 +155,7 @@ export async function createSession(sessionData) {
     const response = await api.post('/sessions', sessionData);
     if (response?.data?.session) {
       const refreshed = await getSessions();
+      window.dispatchEvent(new CustomEvent('academy:sessions-updated', { detail: refreshed }));
       return { session: response.data.session, sessions: refreshed };
     }
   } catch (err) {
@@ -172,6 +181,7 @@ export async function updateSession(id, updates) {
   try {
     const response = await api.patch(`/sessions/${id}`, updates);
     if (response?.data?.session) {
+      window.dispatchEvent(new CustomEvent('academy:sessions-updated'));
       return response.data.session;
     }
   } catch (err) {
@@ -190,6 +200,7 @@ export async function cancelSession(id, reason) {
   try {
     const response = await api.post(`/sessions/${id}/cancel`, { reason });
     if (response?.data?.session) {
+      window.dispatchEvent(new CustomEvent('academy:sessions-updated'));
       return response.data.session;
     }
   } catch (err) {
@@ -205,6 +216,8 @@ export async function startSession(id) {
   try {
     const response = await api.post(`/sessions/${id}/start`);
     if (response?.data?.session) {
+      window.dispatchEvent(new CustomEvent('academy:sessions-updated'));
+      window.dispatchEvent(new CustomEvent('academy:coaches-updated'));
       return response.data.session;
     }
   } catch (err) {
@@ -220,6 +233,8 @@ export async function completeSession(id) {
   try {
     const response = await api.post(`/sessions/${id}/complete`);
     if (response?.data?.session) {
+      window.dispatchEvent(new CustomEvent('academy:sessions-updated'));
+      window.dispatchEvent(new CustomEvent('academy:coaches-updated'));
       return response.data.session;
     }
   } catch (err) {

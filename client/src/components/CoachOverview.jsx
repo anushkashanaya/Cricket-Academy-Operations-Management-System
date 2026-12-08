@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, CalendarDays, Check, CircleDot, Clock3, Dumbbell,
-  Play, ShieldCheck, UserCheck, Users, UserX, X,
+  Play, ShieldCheck, UserCheck, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getCoachById, updateCoachStatus } from '../services/coachService.js';
@@ -13,19 +13,6 @@ function formatTime(isoString) {
   if (!isoString) return '—';
   const d = new Date(isoString);
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
-function getStatusBadgeClass(status) {
-  switch (status) {
-    case 'In Session':
-      return 'status-in-session';
-    case 'Free':
-      return 'status-free';
-    case 'Absent':
-      return 'status-absent';
-    default:
-      return 'status-free';
-  }
 }
 
 function getStatusSlug(status) {
@@ -48,37 +35,54 @@ export default function CoachOverview() {
   const [notice, setNotice] = useState('');
   const [noticeType, setNoticeType] = useState('success'); // 'success' | 'error'
   const [loading, setLoading] = useState(true);
+  const abortRef = useRef(null);
 
-  const now = new Date();
-  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(now);
-  const shortDate = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(now);
-  const todayStr = new Intl.DateTimeFormat('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(now).toUpperCase();
+  const { weekday, shortDate, todayStr } = useMemo(() => {
+    const now = new Date();
+    return {
+      weekday: new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(now),
+      shortDate: new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(now),
+      todayStr: new Intl.DateTimeFormat('en-US', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      })
+        .format(now)
+        .toUpperCase(),
+    };
+  }, []);
 
-  const loadAll = async () => {
+  const loadAll = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       const [coach, sessionList, att] = await Promise.all([
-        getCoachById(coachId),
-        getMySessions(),
-        getMyAttendance(),
+        getCoachById(coachId, { signal: controller.signal }),
+        getMySessions({ signal: controller.signal }),
+        getMyAttendance({ signal: controller.signal }),
       ]);
+      if (controller.signal.aborted) return;
 
       if (coach) {
         setCoachProfile(coach);
         setSelectedStatus(coach.status || 'Free');
       }
-      setSessions(sessionList || []);
+      setSessions(Array.isArray(sessionList) ? sessionList : []);
       setAttendanceData(att || null);
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load coach overview', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, [coachId]);
 
   useEffect(() => {
     loadAll();
@@ -87,11 +91,14 @@ export default function CoachOverview() {
     window.addEventListener('academy:sessions-updated', handleUpdate);
     window.addEventListener('academy:attendance-updated', handleUpdate);
     return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
       window.removeEventListener('academy:coaches-updated', handleUpdate);
       window.removeEventListener('academy:sessions-updated', handleUpdate);
       window.removeEventListener('academy:attendance-updated', handleUpdate);
     };
-  }, [coachId]);
+  }, [loadAll]);
 
   // Status updates (Coach managing own status — Phase 3.2)
   const handleStatusUpdate = async () => {
@@ -180,6 +187,19 @@ export default function CoachOverview() {
     }
   };
 
+  const { todaySessions, completedSessions, upcomingSessions, nextSession } = useMemo(() => {
+    const active = sessions.filter((s) => s.status !== 'Cancelled');
+    const completed = active.filter((s) => s.status === 'Completed').length;
+    const upcoming = active.filter((s) => s.status === 'Upcoming').length;
+    const ongoing = active.filter((s) => s.status === 'Ongoing');
+    return {
+      todaySessions: active,
+      completedSessions: completed,
+      upcomingSessions: upcoming,
+      nextSession: ongoing[0] || active.find((s) => s.status === 'Upcoming'),
+    };
+  }, [sessions]);
+
   if (loading) {
     return (
       <main className="coach-content">
@@ -190,12 +210,6 @@ export default function CoachOverview() {
       </main>
     );
   }
-
-  const todaySessions = sessions.filter((s) => s.status !== 'Cancelled');
-  const completedSessions = todaySessions.filter((s) => s.status === 'Completed').length;
-  const upcomingSessions = todaySessions.filter((s) => s.status === 'Upcoming').length;
-  const ongoingSessions = todaySessions.filter((s) => s.status === 'Ongoing');
-  const nextSession = ongoingSessions[0] || todaySessions.find((s) => s.status === 'Upcoming');
 
   const isCheckedIn = attendanceData?.isCheckedIn || (coachProfile?.status !== 'Absent');
   const checkInTimeStr = attendanceData?.todayRecord?.checkInAt ? formatTime(attendanceData.todayRecord.checkInAt) : (isCheckedIn ? '08:03 AM' : '—');

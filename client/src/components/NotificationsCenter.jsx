@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { Bell, Check, Clock3, Dumbbell, ShieldAlert, X } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, Check, Clock3, Dumbbell } from 'lucide-react';
 import {
   getNotifications,
   markAllNotificationsRead,
   markNotificationRead,
 } from '../services/notificationService.js';
 import { useAuth } from '../context/AuthContext.jsx';
+
+const POLL_INTERVAL_MS = 30000;
+const MAX_POPOVER_ITEMS = 25;
 
 function formatRelativeTime(isoString) {
   if (!isoString) return '';
@@ -32,62 +35,118 @@ function getNotificationIcon(type) {
   }
 }
 
-export default function NotificationsCenter() {
-  const { user } = useAuth();
+function buildNotifSignature(list, unreadCount) {
+  const head = list.slice(0, MAX_POPOVER_ITEMS).map((n) => `${n.id}:${n.readAt || ''}`).join('|');
+  return `${list.length}:${unreadCount}:${head}`;
+}
+
+function NotificationsCenter() {
+  const { user, authMode } = useAuth();
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const popoverRef = useRef(null);
+  const signatureRef = useRef('');
+  const abortRef = useRef(null);
 
   const role = user?.role || 'ADMIN';
 
-  const fetchNotifs = async () => {
+  const fetchNotifs = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const data = await getNotifications(role);
-      setNotifications(data.notifications || []);
-      setUnreadCount(data.unreadCount || 0);
+      const data = await getNotifications(role, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+
+      const list = Array.isArray(data?.notifications) ? data.notifications : [];
+      const nextUnread = data?.unreadCount ?? 0;
+      const nextSig = buildNotifSignature(list, nextUnread);
+
+      if (nextSig !== signatureRef.current) {
+        signatureRef.current = nextSig;
+        setNotifications(list);
+        setUnreadCount(nextUnread);
+      }
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load notifications', err);
     }
-  };
+  }, [role]);
 
   useEffect(() => {
     fetchNotifs();
-    const handleUpdate = () => fetchNotifs();
-    window.addEventListener('academy:notifications-updated', handleUpdate);
-    window.addEventListener('academy:activities-updated', handleUpdate);
-    const interval = setInterval(fetchNotifs, 10000);
-    return () => {
-      window.removeEventListener('academy:notifications-updated', handleUpdate);
-      window.removeEventListener('academy:activities-updated', handleUpdate);
-      clearInterval(interval);
-    };
-  }, [role]);
 
-  // Click outside to close
+    const handleUpdate = () => fetchNotifs();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && authMode === 'api') {
+        fetchNotifs();
+      }
+    };
+
+    window.addEventListener('academy:notifications-updated', handleUpdate);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let interval = null;
+    if (authMode === 'api') {
+      interval = setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          fetchNotifs();
+        }
+      }, POLL_INTERVAL_MS);
+    }
+
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      window.removeEventListener('academy:notifications-updated', handleUpdate);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (interval) clearInterval(interval);
+    };
+  }, [fetchNotifs, authMode]);
+
+  // Click outside or Escape to close
   useEffect(() => {
+    if (!open) return undefined;
+
     function handleClickOutside(event) {
       if (popoverRef.current && !popoverRef.current.contains(event.target)) {
         setOpen(false);
       }
     }
-    if (open) {
-      document.addEventListener('mousedown', handleClickOutside);
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
     }
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [open]);
 
-  const handleMarkAsRead = async (id) => {
+  const handleMarkAsRead = useCallback(async (id) => {
     await markNotificationRead(id);
     fetchNotifs();
-  };
+  }, [fetchNotifs]);
 
-  const handleMarkAllRead = async () => {
+  const handleMarkAllRead = useCallback(async () => {
     await markAllNotificationsRead(role);
     fetchNotifs();
-  };
+  }, [role, fetchNotifs]);
+
+  const visibleNotifications = useMemo(
+    () => notifications.slice(0, MAX_POPOVER_ITEMS),
+    [notifications],
+  );
 
   return (
     <div className="notif-center-wrap" ref={popoverRef}>
@@ -95,7 +154,8 @@ export default function NotificationsCenter() {
         type="button"
         className={`header-bell ${unreadCount > 0 ? 'has-unread' : ''}`}
         aria-label="Notifications"
-        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
         title={`${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`}
       >
         <Bell size={18} />
@@ -121,14 +181,14 @@ export default function NotificationsCenter() {
           </div>
 
           <div className="notif-dropdown-list">
-            {notifications.length === 0 ? (
+            {visibleNotifications.length === 0 ? (
               <div className="notif-empty">
                 <Bell size={24} />
                 <p>No notifications yet</p>
                 <small>Important academy updates will appear here</small>
               </div>
             ) : (
-              notifications.map((item) => (
+              visibleNotifications.map((item) => (
                 <div
                   key={item.id}
                   className={`notif-item ${!item.readAt ? 'unread' : 'read'}`}
@@ -151,10 +211,16 @@ export default function NotificationsCenter() {
           </div>
 
           <div className="notif-dropdown-foot">
-            <span>RX Cricket Academy Notification Centre</span>
+            <span>
+              {notifications.length > MAX_POPOVER_ITEMS
+                ? `Showing latest ${MAX_POPOVER_ITEMS} of ${notifications.length} notifications`
+                : 'RX Cricket Academy Notification Centre'}
+            </span>
           </div>
         </div>
       )}
     </div>
   );
 }
+
+export default memo(NotificationsCenter);

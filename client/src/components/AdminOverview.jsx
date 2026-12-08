@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CalendarDays,
-  Check, CircleDollarSign, Clock3, Dumbbell, ShieldCheck, UserCheck,
-  Users, UserX, Wallet, X,
+  Activity, ArrowRight, CalendarDays, Check, CircleDollarSign, Clock3, Dumbbell,
+  UserCheck, UserX, X,
 } from 'lucide-react';
 import { getOverviewAnalytics } from '../services/analyticsService.js';
 import { getSessions } from '../services/sessionService.js';
@@ -34,28 +33,46 @@ export default function AdminOverview() {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
+  const abortRef = useRef(null);
 
-  const todayStr = new Intl.DateTimeFormat('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(new Date()).toUpperCase();
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayStr = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-US', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      })
+        .format(new Date())
+        .toUpperCase(),
+    []
+  );
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       const [overview, sessionList] = await Promise.all([
-        getOverviewAnalytics(),
-        getSessions({ date: new Date().toISOString().slice(0, 10) }),
+        getOverviewAnalytics({ signal: controller.signal }),
+        getSessions({ date: todayIso }, { signal: controller.signal }),
       ]);
+      if (controller.signal.aborted) return;
       setData(overview);
-      setSessions(sessionList);
+      setSessions(Array.isArray(sessionList) ? sessionList : []);
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load overview analytics', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, [todayIso]);
 
   useEffect(() => {
     loadData();
@@ -66,24 +83,16 @@ export default function AdminOverview() {
     window.addEventListener('academy:fees-updated', handleUpdate);
     window.addEventListener('academy:activities-updated', handleUpdate);
     return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
       window.removeEventListener('academy:coaches-updated', handleUpdate);
       window.removeEventListener('academy:sessions-updated', handleUpdate);
       window.removeEventListener('academy:attendance-updated', handleUpdate);
       window.removeEventListener('academy:fees-updated', handleUpdate);
       window.removeEventListener('academy:activities-updated', handleUpdate);
     };
-  }, []);
-
-  if (loading) {
-    return (
-      <main className="admin-content">
-        <div className="section-loading-state">
-          <span className="loading-ring" />
-          <p>Loading academy overview…</p>
-        </div>
-      </main>
-    );
-  }
+  }, [loadData]);
 
   const {
     totalCoaches = 6,
@@ -96,8 +105,32 @@ export default function AdminOverview() {
     todayLogs = [],
     weeklyTrend = [],
     sessionTypes = {},
-    coachWorkload = [],
   } = data || {};
+
+  const maxSessionTypeCount = useMemo(
+    () => Math.max(...Object.values(sessionTypes), 1),
+    [sessionTypes]
+  );
+
+  const feeCollectedPct = useMemo(() => {
+    const collected = feeSummary.totalCollectedThisMonth || 0;
+    const outstanding = feeSummary.totalOutstanding || 0;
+    const total = collected + outstanding;
+    return total > 0 ? Math.round((collected / total) * 100) : 78;
+  }, [feeSummary.totalCollectedThisMonth, feeSummary.totalOutstanding]);
+
+  const visibleSessions = useMemo(() => sessions.slice(0, 10), [sessions]);
+
+  if (loading) {
+    return (
+      <main className="admin-content">
+        <div className="section-loading-state">
+          <span className="loading-ring" />
+          <p>Loading academy overview…</p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="admin-content">
@@ -242,13 +275,13 @@ export default function AdminOverview() {
           </div>
 
           <div className="admin-schedule-list">
-            {sessions.length === 0 ? (
+            {visibleSessions.length === 0 ? (
               <div className="schedule-empty-box">
                 <Clock3 size={24} />
                 <p>No sessions scheduled for today yet.</p>
               </div>
             ) : (
-              sessions.map((item) => (
+              visibleSessions.map((item) => (
                 <article className="admin-schedule-item" key={item.id}>
                   <div className="schedule-clock">
                     <strong>{item.startTime}</strong>
@@ -367,8 +400,7 @@ export default function AdminOverview() {
           </div>
           <div className="session-type-bars">
             {Object.entries(sessionTypes).map(([type, count]) => {
-              const max = Math.max(...Object.values(sessionTypes), 1);
-              const pct = Math.round((count / max) * 100);
+              const pct = Math.round((count / maxSessionTypeCount) * 100);
               return (
                 <div key={type} className="session-type-row">
                   <div className="session-type-label">
@@ -409,15 +441,9 @@ export default function AdminOverview() {
               </div>
             </div>
             <div className="fee-progress-track">
-              {(() => {
-                const total = (feeSummary.totalCollectedThisMonth || 0) + (feeSummary.totalOutstanding || 0);
-                const pct = total > 0 ? Math.round(((feeSummary.totalCollectedThisMonth || 0) / total) * 100) : 78;
-                return (
-                  <div className="fee-progress-bar" style={{ width: `${pct}%` }}>
-                    <span>{pct}% collected</span>
-                  </div>
-                );
-              })()}
+              <div className="fee-progress-bar" style={{ width: `${feeCollectedPct}%` }}>
+                <span>{feeCollectedPct}% collected</span>
+              </div>
             </div>
             <div className="fee-foot-meta">
               <span>{feeSummary.pendingCount || 0} player memberships currently pending settlement</span>

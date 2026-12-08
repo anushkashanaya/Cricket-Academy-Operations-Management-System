@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDownAZ, ArrowUpAZ, Check, ChevronRight, Clock3, Dumbbell, Eye,
+  ArrowDownAZ, ArrowUpAZ, Check, Clock3, Dumbbell, Eye,
   Plus, RotateCcw, Search, ShieldCheck, UserCheck, UserX, X,
 } from 'lucide-react';
 import {
@@ -9,6 +9,9 @@ import {
   resetCoaches,
 } from '../services/coachService.js';
 import CoachProfileModal from './CoachProfileModal.jsx';
+import PaginationControls from './PaginationControls.jsx';
+
+const PAGE_SIZE = 15;
 
 function getInitials(name) {
   if (!name) return 'C';
@@ -39,9 +42,11 @@ export default function CoachesDashboard() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [sortOrder, setSortOrder] = useState('asc'); // 'asc' | 'desc'
   const [activeTab, setActiveTab] = useState('roster'); // 'roster' | 'workload'
+  const [currentPage, setCurrentPage] = useState(1);
   const [notice, setNotice] = useState('');
   const [selectedCoachId, setSelectedCoachId] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const abortRef = useRef(null);
   const [newCoach, setNewCoach] = useState({
     name: '',
     role: '',
@@ -52,21 +57,31 @@ export default function CoachesDashboard() {
     bio: '',
   });
 
-  const loadCoaches = async () => {
+  const loadCoaches = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const data = await getCoaches();
-      setCoaches(data);
+      const data = await getCoaches({ signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setCoaches(Array.isArray(data) ? data : []);
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load coaches', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadCoaches();
     function handleUpdate(event) {
-      if (event.detail) {
+      if (Array.isArray(event?.detail)) {
         setCoaches(event.detail);
       } else {
         loadCoaches();
@@ -74,39 +89,51 @@ export default function CoachesDashboard() {
     }
 
     window.addEventListener('academy:coaches-updated', handleUpdate);
-    window.addEventListener('storage', handleUpdate);
     return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
       window.removeEventListener('academy:coaches-updated', handleUpdate);
-      window.removeEventListener('storage', handleUpdate);
     };
-  }, []);
+  }, [loadCoaches]);
 
   // Summary counts
-  const inSessionCount = useMemo(
-    () => coaches.filter((c) => c.status === 'In Session').length,
-    [coaches]
-  );
-  const freeCount = useMemo(
-    () => coaches.filter((c) => c.status === 'Free').length,
-    [coaches]
-  );
-  const absentCount = useMemo(
-    () => coaches.filter((c) => c.status === 'Absent').length,
-    [coaches]
-  );
-  const presentCount = useMemo(
-    () => inSessionCount + freeCount,
-    [inSessionCount, freeCount]
-  );
+  const { inSessionCount, freeCount, absentCount, presentCount, workloadTotals } = useMemo(() => {
+    let inSession = 0;
+    let free = 0;
+    let absent = 0;
+    let sessionsToday = 0;
+    let weeklySessions = 0;
+    let hours = 0;
+
+    for (const c of coaches) {
+      if (c.status === 'In Session') inSession += 1;
+      else if (c.status === 'Free') free += 1;
+      else if (c.status === 'Absent') absent += 1;
+
+      sessionsToday += c.sessionsToday || 0;
+      weeklySessions += c.totalSessions || 0;
+      hours += c.coachingHours || 0;
+    }
+
+    return {
+      inSessionCount: inSession,
+      freeCount: free,
+      absentCount: absent,
+      presentCount: inSession + free,
+      workloadTotals: { sessionsToday, weeklySessions, hours },
+    };
+  }, [coaches]);
 
   // Filtered and sorted coaches
   const filteredCoaches = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
     const filtered = coaches.filter((coach) => {
       const matchesSearch =
-        searchQuery.trim() === '' ||
-        coach.name.toLowerCase().includes(searchQuery.toLowerCase().trim()) ||
-        (coach.role && coach.role.toLowerCase().includes(searchQuery.toLowerCase().trim())) ||
-        (coach.specialization && coach.specialization.toLowerCase().includes(searchQuery.toLowerCase().trim()));
+        q === '' ||
+        coach.name.toLowerCase().includes(q) ||
+        (coach.role && coach.role.toLowerCase().includes(q)) ||
+        (coach.specialization && coach.specialization.toLowerCase().includes(q));
 
       const matchesStatus =
         statusFilter === 'ALL' || coach.status === statusFilter;
@@ -119,6 +146,17 @@ export default function CoachesDashboard() {
       return sortOrder === 'asc' ? cmp : -cmp;
     });
   }, [coaches, searchQuery, statusFilter, sortOrder]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredCoaches.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedCoaches = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredCoaches.slice(start, start + PAGE_SIZE);
+  }, [filteredCoaches, safePage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, sortOrder]);
 
   async function handleAddCoachSubmit(e) {
     e.preventDefault();
@@ -415,7 +453,7 @@ export default function CoachesDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredCoaches.map((coach) => (
+                  {paginatedCoaches.map((coach) => (
                     <tr
                       key={coach.id}
                       className="coaches-table-row clickable-row"
@@ -495,8 +533,16 @@ export default function CoachesDashboard() {
               <span className="legend-item"><i className="legend-dot absent" /> Absent (Red)</span>
             </div>
             <div className="footer-summary">
-              Showing <strong>{filteredCoaches.length}</strong> of <strong>{coaches.length}</strong> coaches
+              Showing <strong>{paginatedCoaches.length}</strong> of <strong>{filteredCoaches.length}</strong> coaches
             </div>
+            <PaginationControls
+              currentPage={safePage}
+              totalPages={totalPages}
+              totalItems={filteredCoaches.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setCurrentPage}
+              itemLabel="coaches"
+            />
           </div>
         </section>
       ) : (
@@ -518,15 +564,15 @@ export default function CoachesDashboard() {
 
           <div className="workload-summary-grid">
             <div className="workload-card-total">
-              <span className="workload-num">{coaches.reduce((acc, c) => acc + (c.sessionsToday || 0), 0)}</span>
+              <span className="workload-num">{workloadTotals.sessionsToday}</span>
               <span className="workload-lbl">Sessions Assigned Today</span>
             </div>
             <div className="workload-card-total">
-              <span className="workload-num">{coaches.reduce((acc, c) => acc + (c.totalSessions || 0), 0)}</span>
+              <span className="workload-num">{workloadTotals.weeklySessions}</span>
               <span className="workload-lbl">Sessions Completed This Week</span>
             </div>
             <div className="workload-card-total">
-              <span className="workload-num">{coaches.reduce((acc, c) => acc + (c.coachingHours || 0), 0)} hrs</span>
+              <span className="workload-num">{workloadTotals.hours} hrs</span>
               <span className="workload-lbl">Total Coaching Hours Clocked</span>
             </div>
           </div>

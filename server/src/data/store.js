@@ -14,6 +14,7 @@ function getTodayDateString() {
 
 function getInitialStore() {
   const today = getTodayDateString();
+  const initialCreatedAt = new Date().toISOString();
 
   return {
     users: [
@@ -22,6 +23,11 @@ function getInitialStore() {
         email: 'admin@rxcricket.local',
         role: 'ADMIN',
         displayName: 'Academy Admin',
+        phone: '+91 98450 00001',
+        dateOfBirth: null,
+        address: null,
+        status: 'ACTIVE',
+        createdAt: initialCreatedAt,
         // In local mode password is verified directly or against bcrypt
       },
       {
@@ -30,6 +36,11 @@ function getInitialStore() {
         role: 'COACH',
         displayName: 'Arjun Mehta',
         coachId: 'coach-1',
+        phone: '+91 98450 12345',
+        dateOfBirth: null,
+        address: null,
+        status: 'ACTIVE',
+        createdAt: initialCreatedAt,
       },
       {
         id: 'user-coach-2',
@@ -37,6 +48,11 @@ function getInitialStore() {
         role: 'COACH',
         displayName: 'Karan Singh',
         coachId: 'coach-2',
+        phone: '+91 98450 23456',
+        dateOfBirth: null,
+        address: null,
+        status: 'ACTIVE',
+        createdAt: initialCreatedAt,
       },
       {
         id: 'user-coach-3',
@@ -44,6 +60,11 @@ function getInitialStore() {
         role: 'COACH',
         displayName: 'Vikram Sen',
         coachId: 'coach-3',
+        phone: '+91 98450 34567',
+        dateOfBirth: null,
+        address: null,
+        status: 'ACTIVE',
+        createdAt: initialCreatedAt,
       },
       {
         id: 'user-coach-4',
@@ -51,6 +72,11 @@ function getInitialStore() {
         role: 'COACH',
         displayName: 'Praveen Sharma',
         coachId: 'coach-4',
+        phone: '+91 98450 45678',
+        dateOfBirth: null,
+        address: null,
+        status: 'ACTIVE',
+        createdAt: initialCreatedAt,
       },
       {
         id: 'user-coach-5',
@@ -58,6 +84,11 @@ function getInitialStore() {
         role: 'COACH',
         displayName: 'Amit Mishra',
         coachId: 'coach-5',
+        phone: '+91 98450 56789',
+        dateOfBirth: null,
+        address: null,
+        status: 'ACTIVE',
+        createdAt: initialCreatedAt,
       },
       {
         id: 'user-coach-6',
@@ -65,6 +96,11 @@ function getInitialStore() {
         role: 'COACH',
         displayName: 'Rohan Kadam',
         coachId: 'coach-6',
+        phone: '+91 98450 67890',
+        dateOfBirth: null,
+        address: null,
+        status: 'ACTIVE',
+        createdAt: initialCreatedAt,
       },
     ],
     coaches: [
@@ -596,6 +632,135 @@ class AcademyStore {
     this.data.notifications.unshift(notif);
     this.persist();
     return notif;
+  }
+
+  // USERS & PROFILE
+  getUserById(id) {
+    if (!id) return null;
+    return this.data.users.find((u) => u.id === id) || null;
+  }
+
+  getUserByEmail(email) {
+    if (!email) return null;
+    const normalized = String(email).trim().toLowerCase();
+    return this.data.users.find((u) => u.email.toLowerCase() === normalized) || null;
+  }
+
+  toPublicUser(user, coachData = null) {
+    if (!user) return null;
+    const coach = coachData || (user.coachId ? this.getCoachById(user.coachId) : (user.role === 'COACH' ? this.getCoachByUserId(user.id) : null));
+    return {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      displayName: user.displayName || (coach ? coach.name : (user.role === 'ADMIN' ? 'Academy Admin' : 'Coach')),
+      phone: user.phone ?? coach?.phone ?? '',
+      dateOfBirth: user.dateOfBirth || null,
+      address: user.address || '',
+      accountStatus: user.status || 'ACTIVE',
+      status: coach?.status || null,
+      coachId: user.coachId || coach?.id || null,
+      createdAt: user.createdAt || null,
+    };
+  }
+
+  getUserProfile(userId) {
+    const user = this.getUserById(userId);
+    if (!user) return null;
+    const coach = user.coachId
+      ? this.getCoachById(user.coachId)
+      : (user.role === 'COACH' ? this.getCoachByUserId(user.id) : null);
+
+    const base = this.toPublicUser(user, coach);
+    if (user.role === 'COACH' && coach) {
+      return {
+        ...base,
+        coachProfile: {
+          id: coach.id,
+          specialization: coach.specialization || coach.role || '',
+          experience: coach.experience || '',
+          bio: coach.bio || '',
+          batches: coach.batches || [],
+          totalSessions: coach.totalSessions ?? 0,
+          coachingHours: coach.coachingHours ?? 0,
+          availabilityStatus: coach.status || 'Free',
+        },
+      };
+    }
+    return base;
+  }
+
+  updateUserProfile(userId, updates) {
+    const userIndex = this.data.users.findIndex((u) => u.id === userId);
+    if (userIndex === -1) return null;
+
+    const user = this.data.users[userIndex];
+    const normalizedEmail = updates.email.trim().toLowerCase();
+
+    const duplicate = this.data.users.find(
+      (u) => u.id !== userId && u.email.toLowerCase() === normalizedEmail
+    );
+    if (duplicate) {
+      const err = new Error('This email address is already in use by another account.');
+      err.code = 'EMAIL_EXISTS';
+      throw err;
+    }
+
+    const displayName = updates.displayName.trim();
+    user.displayName = displayName;
+    user.email = normalizedEmail;
+    user.phone = updates.phone ? updates.phone.trim() : '';
+    user.dateOfBirth = updates.dateOfBirth || null;
+    user.address = updates.address ? updates.address.trim() : '';
+    user.updatedAt = new Date().toISOString();
+
+    // Sync linked Coach record if present
+    const coachRef = this.data.coaches.find(
+      (c) => c.id === user.coachId || c.userId === user.id
+    );
+    if (coachRef) {
+      const nameParts = displayName.split(/\s+/);
+      coachRef.name = displayName;
+      coachRef.firstName = nameParts[0] || displayName;
+      coachRef.lastName = nameParts.slice(1).join(' ') || '';
+      coachRef.email = normalizedEmail;
+      coachRef.phone = user.phone;
+    }
+
+    this.logActivity({
+      action: 'PROFILE_UPDATED',
+      description: `${displayName} updated their account profile.`,
+      category: 'AUTH',
+      actorId: user.id,
+      actorName: displayName,
+      actorRole: user.role,
+      entityType: 'USER',
+      entityId: user.id,
+    });
+
+    this.persist();
+    return this.getUserProfile(userId);
+  }
+
+  updateUserPasswordHash(userId, passwordHash) {
+    const user = this.getUserById(userId);
+    if (!user) return null;
+    user.passwordHash = passwordHash;
+    user.updatedAt = new Date().toISOString();
+
+    this.logActivity({
+      action: 'PASSWORD_CHANGED',
+      description: `${user.displayName || user.email} changed their account password.`,
+      category: 'AUTH',
+      actorId: user.id,
+      actorName: user.displayName || user.email,
+      actorRole: user.role,
+      entityType: 'USER',
+      entityId: user.id,
+    });
+
+    this.persist();
+    return true;
   }
 
   // COACHES

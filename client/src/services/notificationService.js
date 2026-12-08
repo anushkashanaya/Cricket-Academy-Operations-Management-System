@@ -73,13 +73,15 @@ export function saveStoredNotifications(notifs) {
   }
 }
 
-export async function getNotifications(role = 'ADMIN') {
+export async function getNotifications(role = 'ADMIN', { signal } = {}) {
   try {
-    const response = await api.get('/notifications');
+    const response = await api.get('/notifications', { signal });
     if (response?.data) {
       return response.data;
     }
-  } catch {}
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
+  }
 
   const all = getStoredNotifications();
   const filtered = all.filter((n) => (role === 'ADMIN' ? n.role === 'ADMIN' : n.role === 'COACH'));
@@ -90,6 +92,8 @@ export async function getNotifications(role = 'ADMIN') {
 export async function markNotificationRead(id) {
   try {
     await api.patch(`/notifications/${id}/read`);
+    window.dispatchEvent(new CustomEvent('academy:notifications-updated'));
+    return;
   } catch {}
 
   const all = getStoredNotifications();
@@ -103,6 +107,8 @@ export async function markNotificationRead(id) {
 export async function markAllNotificationsRead(role = 'ADMIN') {
   try {
     await api.post('/notifications/read-all');
+    window.dispatchEvent(new CustomEvent('academy:notifications-updated'));
+    return;
   } catch {}
 
   const all = getStoredNotifications();

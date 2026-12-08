@@ -32,19 +32,24 @@ export default function CoachProfileModal({ coachId, onClose }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     async function load() {
       try {
-        const data = await getCoachById(coachId);
+        const data = await getCoachById(coachId, { signal: controller.signal });
         if (active) setCoach(data);
       } catch (err) {
+        if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
         console.error('Failed to load coach profile', err);
       } finally {
         if (active) setLoading(false);
       }
     }
     load();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [coachId]);
 
   if (!coachId) return null;

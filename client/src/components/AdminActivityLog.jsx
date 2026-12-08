@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, ArrowDownRight, CalendarDays, Check, CircleDollarSign,
-  Clock3, Dumbbell, Filter, RotateCcw, Search, ShieldCheck,
-  User, UserCheck, Users,
+  Activity, Check, CircleDollarSign, Clock3, Search,
 } from 'lucide-react';
 import { getActivityLogs } from '../services/activityService.js';
+import PaginationControls from './PaginationControls.jsx';
+
+const PAGE_SIZE = 15;
 
 function formatTimestamp(isoString) {
   if (!isoString) return '';
@@ -34,37 +35,76 @@ export default function AdminActivityLog() {
   const [loading, setLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const abortRef = useRef(null);
 
-  const loadLogs = async () => {
+  const loadLogs = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const data = await getActivityLogs();
-      setLogs(data || []);
+      const data = await getActivityLogs({}, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setLogs(Array.isArray(data) ? data : []);
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load activity logs', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadLogs();
     const handleUpdate = () => loadLogs();
     window.addEventListener('academy:activities-updated', handleUpdate);
-    return () => window.removeEventListener('academy:activities-updated', handleUpdate);
-  }, []);
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      window.removeEventListener('academy:activities-updated', handleUpdate);
+    };
+  }, [loadLogs]);
+
+  const trainingOpsCount = useMemo(
+    () => logs.filter((l) => l.category === 'SESSION' || l.category === 'ATTENDANCE').length,
+    [logs]
+  );
+
+  const feeOpsCount = useMemo(
+    () => logs.filter((l) => l.category === 'FEE').length,
+    [logs]
+  );
 
   const filteredLogs = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
     return logs.filter((l) => {
       const matchesCategory = categoryFilter === 'ALL' || l.category === categoryFilter;
       const matchesSearch =
-        searchQuery.trim() === '' ||
-        l.description.toLowerCase().includes(searchQuery.toLowerCase().trim()) ||
-        l.actorName?.toLowerCase().includes(searchQuery.toLowerCase().trim()) ||
-        l.action.toLowerCase().includes(searchQuery.toLowerCase().trim());
+        q === '' ||
+        l.description.toLowerCase().includes(q) ||
+        l.actorName?.toLowerCase().includes(q) ||
+        l.action.toLowerCase().includes(q);
 
       return matchesCategory && matchesSearch;
     });
   }, [logs, categoryFilter, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedLogs = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredLogs.slice(start, start + PAGE_SIZE);
+  }, [filteredLogs, safePage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [categoryFilter, searchQuery]);
 
   return (
     <main className="section-content admin-activity-content">
@@ -106,7 +146,7 @@ export default function AdminActivityLog() {
           </div>
           <span className="admin-metric-label">Training Operations</span>
           <strong className="admin-metric-value">
-            {logs.filter((l) => l.category === 'SESSION' || l.category === 'ATTENDANCE').length}
+            {trainingOpsCount}
           </strong>
           <span className="admin-metric-meta blue-meta">
             <span>On ground practice events</span>
@@ -122,7 +162,7 @@ export default function AdminActivityLog() {
           </div>
           <span className="admin-metric-label">Fee Collections</span>
           <strong className="admin-metric-value">
-            {logs.filter((l) => l.category === 'FEE').length}
+            {feeOpsCount}
           </strong>
           <span className="admin-metric-meta flat">
             <span>Payment audit entries</span>
@@ -187,7 +227,7 @@ export default function AdminActivityLog() {
                 </tr>
               </thead>
               <tbody>
-                {filteredLogs.map((log) => {
+                {paginatedLogs.map((log) => {
                   const badge = getCategoryBadge(log.category);
                   return (
                     <tr key={log.id} className="coaches-table-row">
@@ -225,8 +265,16 @@ export default function AdminActivityLog() {
 
         <div className="coaches-panel-footer">
           <div className="footer-summary">
-            Showing <strong>{filteredLogs.length}</strong> recorded audit operations
+            Showing <strong>{paginatedLogs.length}</strong> of <strong>{filteredLogs.length}</strong> recorded audit operations
           </div>
+          <PaginationControls
+            currentPage={safePage}
+            totalPages={totalPages}
+            totalItems={filteredLogs.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setCurrentPage}
+            itemLabel="events"
+          />
         </div>
       </section>
     </main>

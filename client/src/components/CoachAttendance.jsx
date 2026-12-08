@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight, CalendarDays, Check, Clock3, Dumbbell, ShieldCheck, UserCheck, X,
+  ArrowRight, CalendarDays, Check, Clock3, UserCheck, X,
 } from 'lucide-react';
 import { checkIn, checkOut, getMyAttendance } from '../services/attendanceService.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import PaginationControls from './PaginationControls.jsx';
+
+const PAGE_SIZE = 15;
 
 function formatTime(isoString) {
   if (!isoString) return '—';
@@ -26,26 +29,43 @@ export default function CoachAttendance() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
   const [notice, setNotice] = useState('');
   const [noticeType, setNoticeType] = useState('success');
+  const abortRef = useRef(null);
 
-  const loadAttendance = async () => {
+  const loadAttendance = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const result = await getMyAttendance();
+      const result = await getMyAttendance({ signal: controller.signal });
+      if (controller.signal.aborted) return;
       setData(result);
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load my attendance', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadAttendance();
     const handleUpdate = () => loadAttendance();
     window.addEventListener('academy:attendance-updated', handleUpdate);
-    return () => window.removeEventListener('academy:attendance-updated', handleUpdate);
-  }, []);
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      window.removeEventListener('academy:attendance-updated', handleUpdate);
+    };
+  }, [loadAttendance]);
 
   const handleCheckIn = async () => {
     setActing(true);
@@ -81,7 +101,13 @@ export default function CoachAttendance() {
 
   const isCheckedIn = Boolean(data?.isCheckedIn);
   const todayRecord = data?.todayRecord;
-  const history = data?.history || [];
+  const history = useMemo(() => data?.history || [], [data?.history]);
+  const totalPages = Math.max(1, Math.ceil(history.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedHistory = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return history.slice(start, start + PAGE_SIZE);
+  }, [history, safePage]);
 
   return (
     <main className="section-content coach-section-content">
@@ -217,7 +243,7 @@ export default function CoachAttendance() {
                   </td>
                 </tr>
               ) : (
-                history.map((att) => (
+                paginatedHistory.map((att) => (
                   <tr key={att.id} className="coaches-table-row">
                     <td><strong>{att.date}</strong></td>
                     <td>{att.checkInAt ? formatTime(att.checkInAt) : '08:15 AM'}</td>
@@ -233,6 +259,19 @@ export default function CoachAttendance() {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="coaches-panel-footer">
+          <div className="footer-summary">
+            Showing <strong>{paginatedHistory.length}</strong> of <strong>{history.length}</strong> attendance records
+          </div>
+          <PaginationControls
+            currentPage={safePage}
+            totalPages={totalPages}
+            totalItems={history.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setCurrentPage}
+            itemLabel="records"
+          />
         </div>
       </section>
 

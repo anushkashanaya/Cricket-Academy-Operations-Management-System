@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Bell, Check, Clock3, Dumbbell, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, Clock3 } from 'lucide-react';
 import {
   getNotifications,
   markAllNotificationsRead,
   markNotificationRead,
 } from '../services/notificationService.js';
+import PaginationControls from './PaginationControls.jsx';
+
+const PAGE_SIZE = 20;
 
 function formatTime(isoString) {
   if (!isoString) return '';
@@ -15,24 +18,48 @@ function formatTime(isoString) {
 export default function CoachNotifications() {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [currentPage, setCurrentPage] = useState(1);
+  const abortRef = useRef(null);
 
-  const loadNotifs = async () => {
+  const loadNotifs = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const data = await getNotifications('COACH');
-      setNotifications(data.notifications || []);
+      const data = await getNotifications('COACH', { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load notifications', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadNotifs();
     const handleUpdate = () => loadNotifs();
     window.addEventListener('academy:notifications-updated', handleUpdate);
-    return () => window.removeEventListener('academy:notifications-updated', handleUpdate);
-  }, []);
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      window.removeEventListener('academy:notifications-updated', handleUpdate);
+    };
+  }, [loadNotifs]);
+
+  const totalPages = Math.max(1, Math.ceil(notifications.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedNotifications = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return notifications.slice(start, start + PAGE_SIZE);
+  }, [notifications, safePage]);
 
   const handleRead = async (id) => {
     await markNotificationRead(id);
@@ -84,7 +111,7 @@ export default function CoachNotifications() {
           </div>
         ) : (
           <div className="notif-full-list">
-            {notifications.map((n) => (
+            {paginatedNotifications.map((n) => (
               <div
                 key={n.id}
                 className={`notif-card-row ${!n.readAt ? 'unread' : 'read'}`}
@@ -116,6 +143,19 @@ export default function CoachNotifications() {
             ))}
           </div>
         )}
+        <div className="coaches-panel-footer">
+          <div className="footer-summary">
+            Showing <strong>{paginatedNotifications.length}</strong> of <strong>{notifications.length}</strong> notifications
+          </div>
+          <PaginationControls
+            currentPage={safePage}
+            totalPages={totalPages}
+            totalItems={notifications.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setCurrentPage}
+            itemLabel="notifications"
+          />
+        </div>
       </section>
     </main>
   );

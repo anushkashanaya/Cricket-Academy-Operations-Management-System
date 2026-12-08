@@ -131,27 +131,33 @@ export function getStoredFees() {
   }
 }
 
-export function saveStoredFees(records) {
+export function cacheStoredFees(records) {
   try {
     sessionStorage.setItem(FEES_STORAGE_KEY, JSON.stringify(records));
-    window.dispatchEvent(new CustomEvent('academy:fees-updated', { detail: records }));
   } catch (error) {
-    console.error('Failed to save fees', error);
+    console.error('Failed to cache fees', error);
   }
 }
 
-export async function getFees(filters = {}) {
+export function saveStoredFees(records) {
+  cacheStoredFees(records);
+  window.dispatchEvent(new CustomEvent('academy:fees-updated', { detail: records }));
+}
+
+export async function getFees(filters = {}, { signal } = {}) {
   try {
     const params = new URLSearchParams();
     if (filters.status && filters.status !== 'ALL') params.set('status', filters.status);
     if (filters.search) params.set('search', filters.search);
 
-    const response = await api.get(`/fees?${params.toString()}`);
+    const response = await api.get(`/fees?${params.toString()}`, { signal });
     if (response?.data?.fees) {
-      saveStoredFees(response.data.fees);
+      cacheStoredFees(response.data.fees);
       return response.data.fees;
     }
-  } catch {}
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
+  }
 
   let list = getStoredFees();
   if (filters.status && filters.status !== 'ALL') {
@@ -169,13 +175,15 @@ export async function getFees(filters = {}) {
   return list;
 }
 
-export async function getFeeSummary() {
+export async function getFeeSummary({ signal } = {}) {
   try {
-    const response = await api.get('/fees/summary');
+    const response = await api.get('/fees/summary', { signal });
     if (response?.data?.summary) {
       return response.data.summary;
     }
-  } catch {}
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
+  }
 
   const fees = getStoredFees();
   const totalCollectedThisMonth = fees.reduce((acc, f) => acc + f.paidAmount, 0);
@@ -202,6 +210,7 @@ export async function recordPayment(paymentData) {
   try {
     const response = await api.post('/fees/payments', paymentData);
     if (response?.data) {
+      window.dispatchEvent(new CustomEvent('academy:fees-updated'));
       return response.data;
     }
   } catch (err) {

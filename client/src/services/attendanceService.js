@@ -60,26 +60,32 @@ export function getStoredAttendance() {
   }
 }
 
-export function saveStoredAttendance(records) {
+export function cacheStoredAttendance(records) {
   try {
     sessionStorage.setItem(ATTENDANCE_STORAGE_KEY, JSON.stringify(records));
-    window.dispatchEvent(new CustomEvent('academy:attendance-updated', { detail: records }));
   } catch (error) {
-    console.error('Failed to save attendance', error);
+    console.error('Failed to cache attendance', error);
   }
 }
 
-export async function getAttendance(filters = {}) {
+export function saveStoredAttendance(records) {
+  cacheStoredAttendance(records);
+  window.dispatchEvent(new CustomEvent('academy:attendance-updated', { detail: records }));
+}
+
+export async function getAttendance(filters = {}, { signal } = {}) {
   try {
     const params = new URLSearchParams();
     if (filters.date) params.set('date', filters.date);
     if (filters.coachId) params.set('coachId', filters.coachId);
 
-    const response = await api.get(`/attendance?${params.toString()}`);
+    const response = await api.get(`/attendance?${params.toString()}`, { signal });
     if (response?.data) {
       return response.data;
     }
-  } catch {}
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
+  }
 
   const list = getStoredAttendance();
   return {
@@ -88,13 +94,15 @@ export async function getAttendance(filters = {}) {
   };
 }
 
-export async function getMyAttendance() {
+export async function getMyAttendance({ signal } = {}) {
   try {
-    const response = await api.get('/attendance/me');
+    const response = await api.get('/attendance/me', { signal });
     if (response?.data) {
       return response.data;
     }
-  } catch {}
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
+  }
 
   // Fallback for demo coach-1
   const list = getStoredAttendance();
@@ -117,6 +125,8 @@ export async function checkIn(note = '') {
   try {
     const response = await api.post('/attendance/check-in', { note });
     if (response?.data) {
+      window.dispatchEvent(new CustomEvent('academy:attendance-updated'));
+      window.dispatchEvent(new CustomEvent('academy:coaches-updated'));
       return response.data;
     }
   } catch (err) {
@@ -160,6 +170,8 @@ export async function checkOut() {
   try {
     const response = await api.post('/attendance/check-out');
     if (response?.data) {
+      window.dispatchEvent(new CustomEvent('academy:attendance-updated'));
+      window.dispatchEvent(new CustomEvent('academy:coaches-updated'));
       return response.data;
     }
   } catch (err) {
@@ -183,6 +195,7 @@ export async function submitCorrection(data) {
   try {
     const response = await api.post('/attendance/correction', data);
     if (response?.data) {
+      window.dispatchEvent(new CustomEvent('academy:attendance-updated'));
       return response.data;
     }
   } catch (err) {

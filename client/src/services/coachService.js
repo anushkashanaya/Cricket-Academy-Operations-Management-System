@@ -141,48 +141,56 @@ export function getStoredCoaches() {
   }
 }
 
-export function saveStoredCoaches(coaches) {
+export function cacheStoredCoaches(coaches) {
   try {
     sessionStorage.setItem(COACHES_STORAGE_KEY, JSON.stringify(coaches));
-    window.dispatchEvent(new CustomEvent('academy:coaches-updated', { detail: coaches }));
   } catch (error) {
-    console.error('Failed to save coaches', error);
+    console.error('Failed to cache coaches', error);
   }
 }
 
-export async function getCoaches() {
+export function saveStoredCoaches(coaches) {
+  cacheStoredCoaches(coaches);
+  window.dispatchEvent(new CustomEvent('academy:coaches-updated', { detail: coaches }));
+}
+
+export async function getCoaches({ signal } = {}) {
   try {
-    const response = await api.get('/coaches');
+    const response = await api.get('/coaches', { signal });
     if (response?.data?.coaches) {
-      saveStoredCoaches(response.data.coaches);
+      cacheStoredCoaches(response.data.coaches);
       return response.data.coaches;
     }
-  } catch {
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
     // API failed, use local storage
   }
   return getStoredCoaches();
 }
 
-export async function getCoachById(id) {
+export async function getCoachById(id, { signal } = {}) {
   try {
-    const response = await api.get(`/coaches/${id}`);
+    const response = await api.get(`/coaches/${id}`, { signal });
     if (response?.data?.coach) {
       return response.data.coach;
     }
-  } catch {
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
     // Fall back to stored
   }
   const localList = getStoredCoaches();
   return localList.find((c) => c.id === id) || null;
 }
 
-export async function getCoachWorkload() {
+export async function getCoachWorkload({ signal } = {}) {
   try {
-    const response = await api.get('/coaches/workload/overview');
+    const response = await api.get('/coaches/workload/overview', { signal });
     if (response?.data?.workload) {
       return response.data.workload;
     }
-  } catch {}
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
+  }
   const coaches = getStoredCoaches();
   return coaches.map((c) => ({
     id: c.id,
@@ -204,9 +212,14 @@ export async function addCoach(coachData) {
     const response = await api.post('/coaches', coachData);
     if (response?.data?.coach) {
       const refreshed = await getCoaches();
+      window.dispatchEvent(new CustomEvent('academy:coaches-updated', { detail: refreshed }));
       return refreshed;
     }
-  } catch {}
+  } catch (err) {
+    if (err.response?.data?.error?.message) {
+      throw new Error(err.response.data.error.message);
+    }
+  }
 
   const current = getStoredCoaches();
   const newCoach = {
@@ -238,10 +251,15 @@ export async function updateCoachProfile(coachId, profileData) {
   try {
     const response = await api.patch(`/coaches/${coachId}/profile`, profileData);
     if (response?.data?.coach) {
-      await getCoaches();
+      const refreshed = await getCoaches();
+      window.dispatchEvent(new CustomEvent('academy:coaches-updated', { detail: refreshed }));
       return response.data.coach;
     }
-  } catch {}
+  } catch (err) {
+    if (err.response?.data?.error?.message) {
+      throw new Error(err.response.data.error.message);
+    }
+  }
 
   const current = getStoredCoaches();
   const updated = current.map((c) => (c.id === coachId ? { ...c, ...profileData } : c));
@@ -261,7 +279,8 @@ export async function updateCoachStatus(coachId, newStatus) {
   try {
     const response = await api.patch('/coaches/my/status', { status: newStatus });
     if (response?.data?.coach) {
-      await getCoaches();
+      const refreshed = await getCoaches();
+      window.dispatchEvent(new CustomEvent('academy:coaches-updated', { detail: refreshed }));
       return response.data.coach;
     }
   } catch (err) {

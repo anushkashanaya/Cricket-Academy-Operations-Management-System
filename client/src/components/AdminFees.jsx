@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDownRight, ArrowUpRight, Check, CircleDollarSign, Clock3,
-  CreditCard, Download, FileText, Filter, Plus, Printer, RotateCcw,
-  Search, ShieldCheck, User, Users, Wallet, X,
+  ArrowUpRight, CircleDollarSign, Clock3,
+  FileText, Printer, Search, ShieldCheck, Users, Wallet, X,
 } from 'lucide-react';
 import { getFees, getFeeSummary, recordPayment } from '../services/feeService.js';
+import PaginationControls from './PaginationControls.jsx';
+
+const PAGE_SIZE = 15;
 
 export default function AdminFees() {
   const [fees, setFees] = useState([]);
@@ -12,8 +14,10 @@ export default function AdminFees() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
   const [notice, setNotice] = useState('');
   const [noticeType, setNoticeType] = useState('success');
+  const abortRef = useRef(null);
 
   // Modals
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -28,40 +32,67 @@ export default function AdminFees() {
     note: '',
   });
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       const [feeList, summaryData] = await Promise.all([
-        getFees(),
-        getFeeSummary(),
+        getFees({}, { signal: controller.signal }),
+        getFeeSummary({ signal: controller.signal }),
       ]);
-      setFees(feeList || []);
+      if (controller.signal.aborted) return;
+      setFees(Array.isArray(feeList) ? feeList : []);
       setSummary(summaryData || null);
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load fee management records', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
     const handleUpdate = () => loadData();
     window.addEventListener('academy:fees-updated', handleUpdate);
-    return () => window.removeEventListener('academy:fees-updated', handleUpdate);
-  }, []);
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      window.removeEventListener('academy:fees-updated', handleUpdate);
+    };
+  }, [loadData]);
 
   const filteredFees = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
     return fees.filter((item) => {
       const matchesSearch =
-        searchQuery.trim() === '' ||
-        item.playerName.toLowerCase().includes(searchQuery.toLowerCase().trim()) ||
-        item.guardianName?.toLowerCase().includes(searchQuery.toLowerCase().trim()) ||
-        item.package?.toLowerCase().includes(searchQuery.toLowerCase().trim());
+        q === '' ||
+        item.playerName.toLowerCase().includes(q) ||
+        item.guardianName?.toLowerCase().includes(q) ||
+        item.package?.toLowerCase().includes(q);
 
       const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter;
       return matchesSearch && matchesStatus;
     });
   }, [fees, searchQuery, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredFees.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedFees = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredFees.slice(start, start + PAGE_SIZE);
+  }, [filteredFees, safePage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter]);
 
   const openPaymentModal = (feeRecord) => {
     setSelectedFee(feeRecord);
@@ -247,7 +278,7 @@ export default function AdminFees() {
                 </tr>
               </thead>
               <tbody>
-                {filteredFees.map((item) => (
+                {paginatedFees.map((item) => (
                   <tr key={item.id} className="coaches-table-row">
                     <td>
                       <div className="fee-player-cell">
@@ -322,8 +353,16 @@ export default function AdminFees() {
 
         <div className="coaches-panel-footer">
           <div className="footer-summary">
-            Showing <strong>{filteredFees.length}</strong> of <strong>{fees.length}</strong> player fee enrollments
+            Showing <strong>{paginatedFees.length}</strong> of <strong>{filteredFees.length}</strong> player fee enrollments
           </div>
+          <PaginationControls
+            currentPage={safePage}
+            totalPages={totalPages}
+            totalItems={filteredFees.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setCurrentPage}
+            itemLabel="records"
+          />
         </div>
       </section>
 

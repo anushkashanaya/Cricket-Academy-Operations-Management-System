@@ -13,6 +13,7 @@ import { createFeesRouter } from './modules/fees/fees.routes.js';
 import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
 import { createActivityRouter } from './modules/activity/activity.routes.js';
 import { createAnalyticsRouter } from './modules/analytics/analytics.routes.js';
+import { createProfileRouter } from './modules/profile/profile.routes.js';
 
 dotenv.config({ path: process.env.ENV_FILE ?? fileURLToPath(new URL('../../.env', import.meta.url)) });
 
@@ -41,6 +42,7 @@ app.use(cookieParser(process.env.COOKIE_SECRET));
 
 // Register API routers
 app.use('/api/auth', createAuthRouter(prisma));
+app.use('/api/profile', createProfileRouter(prisma));
 app.use('/api/coaches', createCoachesRouter(prisma));
 app.use('/api/sessions', createSessionsRouter());
 app.use('/api/attendance', createAttendanceRouter());

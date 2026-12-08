@@ -499,7 +499,15 @@ button {
   padding: 24px 18px 16px;
   display: flex;
   flex-direction: column;
+  overflow: visible;
+}
+
+.portal-nav-scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px 12px;
 }
 
 .admin-sidebar {
@@ -696,17 +704,50 @@ button {
   margin-top: 2px;
 }
 
-.sidebar-account {
+.sidebar-account-wrap {
+  position: relative;
   margin-top: auto;
   border-top: 1px solid #e5ede7;
-  padding: 16px 6px 4px;
+  padding-top: 12px;
+}
+
+.coach-sidebar .sidebar-account-wrap {
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.sidebar-account-trigger {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 10px;
+  padding: 8px 10px;
   display: flex;
   align-items: center;
   gap: 12px;
+  text-align: left;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.coach-sidebar .sidebar-account {
-  border-color: rgba(255, 255, 255, 0.15);
+.sidebar-account-trigger:hover,
+.sidebar-account-trigger.open {
+  background: #f0f7f2;
+  border-color: #dce8df;
+}
+
+.sidebar-account-trigger:focus-visible {
+  outline: 2px solid #194a34;
+  outline-offset: 2px;
+}
+
+.coach-sidebar .sidebar-account-trigger:hover,
+.coach-sidebar .sidebar-account-trigger.open {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.coach-sidebar .sidebar-account-trigger:focus-visible {
+  outline: 2px solid #9be0af;
+  outline-offset: 2px;
 }
 
 .account-avatar {
@@ -718,12 +759,13 @@ button {
   background: #d8edd9;
   color: #194a34;
   font-weight: 700;
-  font-size: 0.9375rem; /* 15px */
+  font-size: 0.875rem;
   flex-shrink: 0;
 }
 
 .coach-sidebar .account-avatar {
   background: #c8e4cc;
+  color: #153f2c;
 }
 
 .account-name {
@@ -733,10 +775,9 @@ button {
 
 .account-name strong {
   display: block;
-  font-size: 0.875rem; /* 14px */
+  font-size: 0.875rem;
   font-weight: 700;
   color: #1f3b2c;
-  text-transform: capitalize;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -748,7 +789,7 @@ button {
 
 .account-name small {
   display: block;
-  font-size: 0.75rem; /* 12px */
+  font-size: 0.75rem;
   color: #6c8073;
   margin-top: 2px;
   white-space: nowrap;
@@ -760,30 +801,115 @@ button {
   color: #9ebba6;
 }
 
-.sidebar-account > button {
-  border: 0;
-  background: transparent;
+.account-chevron {
   color: #647d6e;
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  transition: background-color 0.15s;
+  flex-shrink: 0;
+  transition: transform 0.18s ease, color 0.15s ease;
 }
 
-.sidebar-account > button:hover {
-  background: #eef5f0;
+.sidebar-account-trigger.open .account-chevron {
+  transform: rotate(180deg);
   color: #194a34;
 }
 
-.coach-sidebar .sidebar-account > button {
+.coach-sidebar .account-chevron {
   color: #b1cfba;
 }
 
-.coach-sidebar .sidebar-account > button:hover {
+.coach-sidebar .sidebar-account-trigger.open .account-chevron {
+  color: #ffffff;
+}
+
+.sidebar-profile-dropdown {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  background: #ffffff;
+  border: 1px solid #d9e6dc;
+  border-radius: 10px;
+  padding: 6px;
+  box-shadow: 0 12px 28px rgba(19, 44, 31, 0.16);
+  z-index: 40;
+  display: grid;
+  gap: 4px;
+  animation: dropdownRise 0.14s ease-out;
+}
+
+@keyframes dropdownRise {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.coach-sidebar .sidebar-profile-dropdown {
+  background: #1b4b35;
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 30px rgba(8, 24, 16, 0.42);
+}
+
+.sidebar-dropdown-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #214030;
+  text-align: left;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.sidebar-dropdown-item:hover {
+  background: #eef5f0;
+  color: #15452d;
+}
+
+.sidebar-dropdown-item.active {
+  background: #e3f2e7;
+  color: #15452d;
+  font-weight: 700;
+}
+
+.sidebar-dropdown-item.danger {
+  color: #ad3d2b;
+}
+
+.sidebar-dropdown-item.danger:hover {
+  background: #faebe8;
+  color: #8f2d1d;
+}
+
+.coach-sidebar .sidebar-dropdown-item {
+  color: #e4f1e8;
+}
+
+.coach-sidebar .sidebar-dropdown-item:hover {
   background: rgba(255, 255, 255, 0.1);
   color: #ffffff;
+}
+
+.coach-sidebar .sidebar-dropdown-item.active {
+  background: #256043;
+  color: #ffffff;
+}
+
+.coach-sidebar .sidebar-dropdown-item.danger {
+  color: #ffb8ac;
+}
+
+.coach-sidebar .sidebar-dropdown-item.danger:hover {
+  background: rgba(186, 73, 54, 0.25);
+  color: #ffd5ce;
 }
 
 /* =========================================================
@@ -3954,4 +4080,265 @@ button {
 
 .toast-error {
   border-left-color: #ad3d2b !important;
+}
+
+/* =========================================================
+   Pagination Controls
+   ========================================================= */
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.pagination-range {
+  font-size: 0.75rem;
+  color: #657b6d;
+  font-weight: 600;
+}
+
+.pagination-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pagination-btn {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #d4e2d8;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #193826;
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.pagination-btn:hover:not(:disabled) {
+  background: #eef5f0;
+  border-color: #bcd5c4;
+}
+
+.pagination-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pagination-page-indicator {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #4a6354;
+  padding: 0 4px;
+}
+
+/* =========================================================
+   Dedicated Profile Page (Admin & Coach)
+   ========================================================= */
+.profile-page-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.profile-summary-banner {
+  padding: 18px 22px;
+}
+
+.profile-summary-banner .profile-identity-card {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.profile-summary-banner .profile-name-row h2 {
+  font-family: 'Manrope', sans-serif;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #193826;
+  margin: 0;
+}
+
+.profile-identity-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.profile-role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #eef5f0;
+  color: #194a34;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.profile-sections-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.profile-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.profile-section-panel {
+  overflow: hidden;
+}
+
+.panel-title-icon {
+  color: #657b6d;
+  flex-shrink: 0;
+}
+
+.profile-form {
+  padding: 22px 24px;
+}
+
+.inline-label-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+.profile-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.profile-password-wrap input {
+  padding-right: 42px;
+}
+
+.password-eye-btn {
+  position: absolute;
+  right: 8px;
+  border: 0;
+  background: transparent;
+  color: #657b6d;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+
+.password-eye-btn:hover {
+  background: #eef5f0;
+  color: #194a34;
+}
+
+.profile-feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+
+.profile-feedback.success {
+  background: #e9f6ec;
+  border: 1px solid #c2e3ca;
+  color: #1a5c34;
+}
+
+.profile-feedback.error {
+  background: #faebe8;
+  border: 1px solid #f0c9c2;
+  color: #9e3222;
+}
+
+.profile-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid #edf2ee;
+}
+
+.profile-form-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.account-info-list {
+  margin: 0;
+  padding: 16px 24px;
+  display: grid;
+  gap: 14px;
+}
+
+.account-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #f0f5f1;
+}
+
+.account-info-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.account-info-row dt {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #657b6d;
+}
+
+.account-info-row dd {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #193826;
+}
+
+.account-info-footnote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px;
+  background: #fbfdfb;
+  border-top: 1px solid #edf2ee;
+  font-size: 0.75rem;
+  color: #657b6d;
+}
+
+.profile-credentials-body {
+  padding: 22px 24px;
+}
+
+@media (max-width: 1050px) {
+  .profile-sections-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .profile-form,
+  .account-info-list,
+  .profile-credentials-body {
+    padding: 18px;
+  }
+  .account-info-footnote {
+    padding: 12px 18px;
+  }
 }

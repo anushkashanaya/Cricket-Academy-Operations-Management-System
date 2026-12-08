@@ -4,18 +4,20 @@ import { getStoredSessions } from './sessionService.js';
 import { getFeeSummary } from './feeService.js';
 import { getStoredActivities } from './activityService.js';
 
-export async function getOverviewAnalytics() {
+export async function getOverviewAnalytics({ signal } = {}) {
   try {
-    const response = await api.get('/analytics/overview');
+    const response = await api.get('/analytics/overview', { signal });
     if (response?.data?.overview) {
       return response.data.overview;
     }
-  } catch {}
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
+  }
 
   // Fallback calculation from stored data
   const coaches = getStoredCoaches();
   const sessions = getStoredSessions();
-  const feeSummary = await getFeeSummary();
+  const feeSummary = await getFeeSummary({ signal });
   const activities = getStoredActivities();
 
   const inSessionCoaches = coaches.filter((c) => c.status === 'In Session').length;

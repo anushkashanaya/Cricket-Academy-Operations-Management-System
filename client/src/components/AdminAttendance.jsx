@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays, Check, Clock3, Dumbbell, Filter,
-  History, ShieldAlert, ShieldCheck, UserCheck, Users, UserX, X,
+  CalendarDays, Check, Clock3, History, ShieldCheck, UserCheck, UserX, X,
 } from 'lucide-react';
 import {
   getAttendance,
   submitCorrection,
 } from '../services/attendanceService.js';
 import { getCoaches } from '../services/coachService.js';
+import PaginationControls from './PaginationControls.jsx';
+
+const PAGE_SIZE = 15;
 
 function formatTime(isoString) {
   if (!isoString) return '—';
@@ -27,41 +29,53 @@ function calculateDuration(startIso, endIso) {
 
 export default function AdminAttendance() {
   const [attendanceRecords, setAttendanceRecords] = useState([]);
-  const [coachStats, setCoachStats] = useState([]);
   const [coaches, setCoaches] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [currentPage, setCurrentPage] = useState(1);
   const [showCorrectionModal, setShowCorrectionModal] = useState(false);
   const [notice, setNotice] = useState('');
   const [noticeType, setNoticeType] = useState('success');
+  const abortRef = useRef(null);
 
   const [correctionData, setCorrectionData] = useState({
     coachId: '',
-    date: new Date().toISOString().slice(0, 10),
+    date: todayStr,
     checkInAt: '',
     checkOutAt: '',
     status: 'Present',
     reason: '',
   });
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       const [attData, coachList] = await Promise.all([
-        getAttendance({ date: selectedDate }),
-        getCoaches(),
+        getAttendance({ date: selectedDate }, { signal: controller.signal }),
+        getCoaches({ signal: controller.signal }),
       ]);
+      if (controller.signal.aborted) return;
       setAttendanceRecords(attData?.attendance || []);
-      setCoachStats(attData?.coachStats || []);
-      setCoaches(coachList || []);
-      if (coachList && coachList.length > 0 && !correctionData.coachId) {
-        setCorrectionData((prev) => ({ ...prev, coachId: coachList[0].id }));
+      const safeCoaches = Array.isArray(coachList) ? coachList : [];
+      setCoaches(safeCoaches);
+      if (safeCoaches.length > 0) {
+        setCorrectionData((prev) => (prev.coachId ? prev : { ...prev, coachId: safeCoaches[0].id }));
       }
     } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
       console.error('Failed to load attendance records', err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, [selectedDate]);
 
   useEffect(() => {
     loadData();
@@ -69,9 +83,50 @@ export default function AdminAttendance() {
     window.addEventListener('academy:attendance-updated', handleUpdate);
     window.addEventListener('academy:coaches-updated', handleUpdate);
     return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
       window.removeEventListener('academy:attendance-updated', handleUpdate);
       window.removeEventListener('academy:coaches-updated', handleUpdate);
     };
+  }, [loadData]);
+
+  const attendanceByCoachId = useMemo(() => {
+    const map = new Map();
+    for (const rec of attendanceRecords) {
+      if (!map.has(rec.coachId)) {
+        map.set(rec.coachId, rec);
+      }
+    }
+    return map;
+  }, [attendanceRecords]);
+
+  const { presentCount, inSessionCount, absentCount } = useMemo(() => {
+    let present = 0;
+    let inSession = 0;
+    let absent = 0;
+    for (const c of coaches) {
+      if (c.status === 'In Session') {
+        present += 1;
+        inSession += 1;
+      } else if (c.status === 'Free') {
+        present += 1;
+      } else if (c.status === 'Absent') {
+        absent += 1;
+      }
+    }
+    return { presentCount: present, inSessionCount: inSession, absentCount: absent };
+  }, [coaches]);
+
+  const totalPages = Math.max(1, Math.ceil(coaches.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedCoaches = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return coaches.slice(start, start + PAGE_SIZE);
+  }, [coaches, safePage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
   }, [selectedDate]);
 
   const handleCorrectionSubmit = async (e) => {
@@ -95,12 +150,6 @@ export default function AdminAttendance() {
       setNotice(err.message || 'Could not submit correction.');
     }
   };
-
-  // Metrics
-  const totalCoaches = coaches.length;
-  const presentCount = coaches.filter((c) => c.status === 'Free' || c.status === 'In Session').length;
-  const inSessionCount = coaches.filter((c) => c.status === 'In Session').length;
-  const absentCount = coaches.filter((c) => c.status === 'Absent').length;
 
   return (
     <main className="section-content admin-attendance-content">
@@ -198,11 +247,11 @@ export default function AdminAttendance() {
                 aria-label="Filter attendance by date"
               />
             </div>
-            {selectedDate !== new Date().toISOString().slice(0, 10) && (
+            {selectedDate !== todayStr && (
               <button
                 type="button"
                 className="admin-action-secondary"
-                onClick={() => setSelectedDate(new Date().toISOString().slice(0, 10))}
+                onClick={() => setSelectedDate(todayStr)}
               >
                 Today
               </button>
@@ -224,8 +273,8 @@ export default function AdminAttendance() {
               </tr>
             </thead>
             <tbody>
-              {coaches.map((coach) => {
-                const dayRecord = attendanceRecords.find((a) => a.coachId === coach.id);
+              {paginatedCoaches.map((coach) => {
+                const dayRecord = attendanceByCoachId.get(coach.id);
                 const hasCheckIn = Boolean(dayRecord?.checkInAt);
                 const isAbsent = coach.status === 'Absent' && !hasCheckIn;
 
@@ -306,6 +355,14 @@ export default function AdminAttendance() {
           <div className="footer-summary">
             Recorded operations for <strong>{selectedDate}</strong>
           </div>
+          <PaginationControls
+            currentPage={safePage}
+            totalPages={totalPages}
+            totalItems={coaches.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setCurrentPage}
+            itemLabel="coaches"
+          />
         </div>
       </section>
 

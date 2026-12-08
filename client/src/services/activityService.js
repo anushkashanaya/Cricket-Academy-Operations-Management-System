@@ -64,27 +64,33 @@ export function getStoredActivities() {
   }
 }
 
-export function saveStoredActivities(activities) {
+export function cacheStoredActivities(activities) {
   try {
     sessionStorage.setItem(ACTIVITY_STORAGE_KEY, JSON.stringify(activities));
-    window.dispatchEvent(new CustomEvent('academy:activities-updated', { detail: activities }));
   } catch (error) {
-    console.error('Failed to save activities', error);
+    console.error('Failed to cache activities', error);
   }
 }
 
-export async function getActivityLogs(filters = {}) {
+export function saveStoredActivities(activities) {
+  cacheStoredActivities(activities);
+  window.dispatchEvent(new CustomEvent('academy:activities-updated', { detail: activities }));
+}
+
+export async function getActivityLogs(filters = {}, { signal } = {}) {
   try {
     const params = new URLSearchParams();
     if (filters.category && filters.category !== 'ALL') params.set('category', filters.category);
     if (filters.search) params.set('search', filters.search);
 
-    const response = await api.get(`/activity-logs?${params.toString()}`);
+    const response = await api.get(`/activity-logs?${params.toString()}`, { signal });
     if (response?.data?.logs) {
-      saveStoredActivities(response.data.logs);
+      cacheStoredActivities(response.data.logs);
       return response.data.logs;
     }
-  } catch {}
+  } catch (err) {
+    if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') throw err;
+  }
 
   let list = getStoredActivities();
   if (filters.category && filters.category !== 'ALL') {
