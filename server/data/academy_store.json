@@ -260,6 +260,21 @@
       "createdAt": "2026-11-22T13:26:27.004Z",
       "actualStart": "2026-11-22T13:26:27.005Z",
       "actualEnd": "2026-11-22T13:26:27.006Z"
+    },
+    {
+      "id": "sess-1796690721376",
+      "title": "1-1 interaction",
+      "trainingType": "Batting",
+      "coachId": "coach-1",
+      "coachName": "Arjun Mehta",
+      "batchName": "Under 14 · Cricket",
+      "location": "Ground 1",
+      "date": "2026-12-08",
+      "startTime": "07:00",
+      "endTime": "08:30",
+      "status": "Upcoming",
+      "description": "",
+      "createdAt": "2026-12-08T00:45:21.376Z"
     }
   ],
   "attendance": [
@@ -445,6 +460,16 @@
   ],
   "notifications": [
     {
+      "id": "notif-1796690721376-835",
+      "userId": "user-coach-1",
+      "role": "COACH",
+      "title": "New training session assigned",
+      "body": "You have been assigned to \"1-1 interaction\" on 2026-12-08 at 07:00.",
+      "readAt": null,
+      "type": "SESSION",
+      "createdAt": "2026-12-08T00:45:21.376Z"
+    },
+    {
       "id": "notif-1795416887692-46",
       "userId": null,
       "role": "ADMIN",
@@ -566,6 +591,152 @@
     }
   ],
   "activityLogs": [
+    {
+      "id": "log-1796796731733-561",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-12-09T06:12:11.733Z"
+    },
+    {
+      "id": "log-1796759928343-761",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-12-08T19:58:48.343Z"
+    },
+    {
+      "id": "log-1796759853168-822",
+      "action": "USER_LOGIN",
+      "description": "Arjun Mehta signed in.",
+      "category": "AUTH",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "USER",
+      "entityId": "user-coach-1",
+      "details": {},
+      "createdAt": "2026-12-08T19:57:33.168Z"
+    },
+    {
+      "id": "log-1796759813612-338",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-12-08T19:56:53.612Z"
+    },
+    {
+      "id": "log-1796759713427-369",
+      "action": "USER_LOGIN",
+      "description": "Arjun Mehta signed in.",
+      "category": "AUTH",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "USER",
+      "entityId": "user-coach-1",
+      "details": {},
+      "createdAt": "2026-12-08T19:55:13.427Z"
+    },
+    {
+      "id": "log-1796759404020-375",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-12-08T19:50:04.021Z"
+    },
+    {
+      "id": "log-1796744287801-711",
+      "action": "USER_LOGIN",
+      "description": "Arjun Mehta signed in.",
+      "category": "AUTH",
+      "actorId": "user-coach-1",
+      "actorName": "Arjun Mehta",
+      "actorRole": "COACH",
+      "entityType": "USER",
+      "entityId": "user-coach-1",
+      "details": {},
+      "createdAt": "2026-12-08T15:38:07.801Z"
+    },
+    {
+      "id": "log-1796743825891-944",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-12-08T15:30:25.891Z"
+    },
+    {
+      "id": "log-1796693489366-177",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-12-08T01:31:29.366Z"
+    },
+    {
+      "id": "log-1796690721379-891",
+      "action": "SESSION_CREATED",
+      "description": "Training session \"1-1 interaction\" created and assigned to Arjun Mehta.",
+      "category": "SESSION",
+      "actorId": null,
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "SESSION",
+      "entityId": "sess-1796690721376",
+      "details": {
+        "date": "2026-12-08",
+        "time": "07:00 - 08:30"
+      },
+      "createdAt": "2026-12-08T00:45:21.379Z"
+    },
+    {
+      "id": "log-1796690693103-537",
+      "action": "USER_LOGIN",
+      "description": "Academy Admin signed in.",
+      "category": "AUTH",
+      "actorId": "user-admin-1",
+      "actorName": "Academy Admin",
+      "actorRole": "ADMIN",
+      "entityType": "USER",
+      "entityId": "user-admin-1",
+      "details": {},
+      "createdAt": "2026-12-08T00:44:53.103Z"
+    },
     {
       "id": "log-1795416908578-280",
       "action": "USER_LOGIN",
