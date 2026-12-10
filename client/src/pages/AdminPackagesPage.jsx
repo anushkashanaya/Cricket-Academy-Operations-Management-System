@@ -1,27 +1,8 @@
 import { useEffect, useState } from 'react';
 import { CalendarDays, Download, MessageCircle } from 'lucide-react';
 import api from '../services/api.js';
-
-function downloadReceipt(f) {
-  const lines = [
-    'RX CRICKET ACADEMY - FEE RECEIPT',
-    `Player: ${f.playerName}`,
-    `Guardian: ${f.guardianName || '-'}`,
-    `Package: ${f.package}`,
-    `Billed Amount: INR ${f.billedAmount}`,
-    `Paid Amount: INR ${f.paidAmount}`,
-    `Due Amount: INR ${f.dueAmount}`,
-    `Status: ${f.status}`,
-    `Expiry Date: ${new Date(f.dueDate).toLocaleDateString()}`,
-  ].join('\n');
-  const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `receipt-${f.playerName.replace(/\s+/g, '-').toLowerCase()}.txt`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+import { downloadReceiptPdf } from '../services/feeService.js';
+import { formatIstDate } from '../utils/ist.js';
 
 export default function AdminPackagesPage() {
   const [fees, setFees] = useState([]);
@@ -110,16 +91,26 @@ export default function AdminPackagesPage() {
                 <tr key={f.id} style={{ borderBottom: '1px solid #edf2ee' }}>
                   <td style={{ padding: '12px 10px', fontWeight: 600 }}>{f.playerName}</td>
                   <td style={{ padding: '12px 10px' }}>{f.package}</td>
-                  <td style={{ padding: '12px 10px' }}>{new Date(f.dueDate).toLocaleDateString()}</td>
+                  <td style={{ padding: '12px 10px' }}>{formatIstDate(f.dueDate)}</td>
                   <td style={{ padding: '12px 10px', fontWeight: 700 }}>₹{f.dueAmount.toLocaleString('en-IN')}</td>
                   <td style={{ padding: '12px 10px' }}>
                     <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                       <button
                         type="button"
-                        onClick={() => downloadReceipt(f)}
+                        onClick={async () => {
+                          try {
+                            await downloadReceiptPdf({
+                              paymentId: f.payments?.[0]?.id,
+                              enrollmentId: f.id,
+                              filenameHint: f.playerName,
+                            });
+                          } catch {
+                            setError('Failed to download PDF receipt.');
+                          }
+                        }}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: '1px solid #d4ded6', background: '#fff', color: '#194a34', borderRadius: 6, padding: '4px 8px', fontSize: '0.8125rem', fontWeight: 600 }}
                       >
-                        <Download size={14} /> Receipt
+                        <Download size={14} /> PDF Receipt
                       </button>
                       {f.phone ? (
                         <a

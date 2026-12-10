@@ -1,14 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Wallet } from 'lucide-react';
 import api from '../services/api.js';
-
-function currentMonthValue() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-}
+import { formatIstDate, getIstMonthKey } from '../utils/ist.js';
 
 export default function CoachEarningsPage() {
-  const [month, setMonth] = useState(currentMonthValue);
+  const [month, setMonth] = useState(() => getIstMonthKey());
   const [currentStatement, setCurrentStatement] = useState(null);
   const [previousStatements, setPreviousStatements] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -41,7 +37,7 @@ export default function CoachEarningsPage() {
         <div>
           <span className="page-eyebrow">RX CRICKET ACADEMY · COACH</span>
           <h1>My earnings</h1>
-          <p>View your completed sessions, substitute sessions, applicable rate, and payment history.</p>
+          <p>View your base salary or per-session rate, regular and substitute sessions, adjustments, and payment history.</p>
         </div>
       </div>
 
@@ -63,32 +59,50 @@ export default function CoachEarningsPage() {
       ) : (
         <>
           {currentStatement && (
-            <section className="coach-stat-grid" style={{ marginBottom: 24 }}>
-              <article>
-                <span className="coach-stat-icon players"><Wallet size={18} /></span>
-                <span>
-                  <small>Total payable ({month})</small>
-                  <strong>₹{currentStatement.netAmount.toLocaleString('en-IN')}</strong>
-                  <em>{currentStatement.status}</em>
-                </span>
-              </article>
-              <article>
-                <span className="coach-stat-icon sessions"><Wallet size={18} /></span>
-                <span>
-                  <small>Completed sessions</small>
-                  <strong>{currentStatement.completedSessions}</strong>
-                  <em>{currentStatement.substituteSessions} substitute</em>
-                </span>
-              </article>
-              <article>
-                <span className="coach-stat-icon presence"><Wallet size={18} /></span>
-                <span>
-                  <small>{currentStatement.type === 'MONTHLY_SALARY' ? 'Base salary' : 'Session rate'}</small>
-                  <strong>₹{currentStatement.rateAmount.toLocaleString('en-IN')}</strong>
-                  <em>Adj: ₹{currentStatement.adjustments.toLocaleString('en-IN')}</em>
-                </span>
-              </article>
-            </section>
+            <>
+              <section className="coach-stat-grid" style={{ marginBottom: 20 }}>
+                <article>
+                  <span className="coach-stat-icon players"><Wallet size={18} /></span>
+                  <span>
+                    <small>Net payable ({month})</small>
+                    <strong>₹{currentStatement.netAmount.toLocaleString('en-IN')}</strong>
+                    <em>Status: {currentStatement.status}</em>
+                  </span>
+                </article>
+                <article>
+                  <span className="coach-stat-icon sessions"><Wallet size={18} /></span>
+                  <span>
+                    <small>Completed sessions</small>
+                    <strong>{currentStatement.completedSessions}</strong>
+                    <em>{currentStatement.regularSessions ?? 0} regular · {currentStatement.substituteSessions ?? 0} substitute</em>
+                  </span>
+                </article>
+                <article>
+                  <span className="coach-stat-icon presence"><Wallet size={18} /></span>
+                  <span>
+                    <small>{currentStatement.type === 'MONTHLY_SALARY' ? 'Base monthly salary' : 'Per-session rate'}</small>
+                    <strong>
+                      {currentStatement.rateConfigured === false
+                        ? 'Not set'
+                        : `₹${currentStatement.rateAmount.toLocaleString('en-IN')}`}
+                    </strong>
+                    <em>Gross: ₹{currentStatement.grossAmount.toLocaleString('en-IN')} · Adj: ₹{currentStatement.adjustments.toLocaleString('en-IN')}</em>
+                  </span>
+                </article>
+              </section>
+
+              <section className="coach-panel" style={{ padding: 20, marginBottom: 24 }}>
+                <h2 style={{ margin: '0 0 12px', fontSize: '1.0625rem' }}>Earnings breakdown ({month})</h2>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                  <div><small style={{ color: '#6b8273' }}>Pay Model</small><div><strong>{currentStatement.type === 'MONTHLY_SALARY' ? 'Monthly Salary' : 'Per Session'}</strong></div></div>
+                  <div><small style={{ color: '#6b8273' }}>Regular Session Earnings</small><div><strong>₹{(currentStatement.regularEarnings ?? 0).toLocaleString('en-IN')}</strong></div></div>
+                  <div><small style={{ color: '#6b8273' }}>Substitute Session Earnings</small><div><strong>₹{(currentStatement.substituteEarnings ?? 0).toLocaleString('en-IN')}</strong></div></div>
+                  <div><small style={{ color: '#6b8273' }}>Additional Earnings</small><div><strong>₹{(currentStatement.additionalEarnings ?? Math.max(0, currentStatement.adjustments)).toLocaleString('en-IN')}</strong></div></div>
+                  <div><small style={{ color: '#6b8273' }}>Deductions</small><div><strong>₹{(currentStatement.deductions ?? Math.max(0, -currentStatement.adjustments)).toLocaleString('en-IN')}</strong></div></div>
+                  <div><small style={{ color: '#6b8273' }}>Gross Earnings</small><div><strong>₹{currentStatement.grossAmount.toLocaleString('en-IN')}</strong></div></div>
+                </div>
+              </section>
+            </>
           )}
 
           <section className="coach-panel" style={{ padding: 24, overflowX: 'auto' }}>
@@ -106,10 +120,11 @@ export default function CoachEarningsPage() {
                 <thead>
                   <tr style={{ borderBottom: '2px solid #e5ede7', color: '#5d7465', fontSize: '0.875rem' }}>
                     <th style={{ padding: '12px 10px' }}>Period</th>
-                    <th style={{ padding: '12px 10px' }}>Sessions (Sub)</th>
+                    <th style={{ padding: '12px 10px' }}>Regular / Sub</th>
                     <th style={{ padding: '12px 10px' }}>Rate</th>
+                    <th style={{ padding: '12px 10px' }}>Gross</th>
                     <th style={{ padding: '12px 10px' }}>Adjustments</th>
-                    <th style={{ padding: '12px 10px' }}>Total Payable</th>
+                    <th style={{ padding: '12px 10px' }}>Net Payable</th>
                     <th style={{ padding: '12px 10px' }}>Status</th>
                   </tr>
                 </thead>
@@ -117,12 +132,14 @@ export default function CoachEarningsPage() {
                   {previousStatements.map((st) => (
                     <tr key={st.id} style={{ borderBottom: '1px solid #edf2ee' }}>
                       <td style={{ padding: '14px 10px' }}>
-                        {new Date(st.periodStart).toLocaleDateString()} – {new Date(st.periodEnd).toLocaleDateString()}
+                        {formatIstDate(st.periodStart)} – {formatIstDate(st.periodEnd)}
+                        {st.isDemo && <span className="session-tag next" style={{ marginLeft: 6, fontSize: '0.68rem' }}>DEMO</span>}
                       </td>
                       <td style={{ padding: '14px 10px' }}>
-                        {st.completedSessions} ({st.substituteSessions} sub)
+                        {st.regularSessions ?? st.completedSessions} reg · {st.substituteSessions ?? 0} sub
                       </td>
                       <td style={{ padding: '14px 10px' }}>₹{st.rateAmount.toLocaleString('en-IN')}</td>
+                      <td style={{ padding: '14px 10px' }}>₹{st.grossAmount.toLocaleString('en-IN')}</td>
                       <td style={{ padding: '14px 10px' }}>₹{st.adjustments.toLocaleString('en-IN')}</td>
                       <td style={{ padding: '14px 10px', fontWeight: 700 }}>₹{st.netAmount.toLocaleString('en-IN')}</td>
                       <td style={{ padding: '14px 10px' }}>
@@ -131,7 +148,7 @@ export default function CoachEarningsPage() {
                         </span>
                         {st.paidAt && (
                           <div style={{ fontSize: '0.75rem', color: '#6b8273', marginTop: 4 }}>
-                            Paid {new Date(st.paidAt).toLocaleDateString()}
+                            Paid {formatIstDate(st.paidAt)}
                           </div>
                         )}
                       </td>

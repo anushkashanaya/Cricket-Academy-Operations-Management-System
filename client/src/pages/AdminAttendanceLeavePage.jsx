@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
 import { CalendarDays, Check, UserCheck, Users, AlertTriangle, X } from 'lucide-react';
 import api from '../services/api.js';
+import { formatIstDate, formatIstDateTime, formatIstTime } from '../utils/ist.js';
+
+const LEAVE_TYPE_LABEL = {
+  SICK: 'Sick Leave',
+  WORK: 'Work Leave',
+  PERSONAL: 'Personal Leave',
+};
 
 const STATUS_BADGE = {
   PENDING: { label: 'Pending', cls: 'live' },
@@ -21,7 +28,10 @@ export default function AdminAttendanceLeavePage() {
   const [remarks, setRemarks] = useState({});
   const [selectedLeave, setSelectedLeave] = useState(null);
   const [affectedSessions, setAffectedSessions] = useState([]);
+  const [selectedSessionId, setSelectedSessionId] = useState('');
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [finderError, setFinderError] = useState('');
+  const [showReassignFor, setShowReassignFor] = useState({});
   const [manualChoice, setManualChoice] = useState({});
   const [assigningId, setAssigningId] = useState('');
 
@@ -81,13 +91,20 @@ export default function AdminAttendanceLeavePage() {
 
   async function openSubstituteFinder(leaveId) {
     setLoadingSessions(true);
+    setFinderError('');
     setError('');
     try {
       const { data } = await api.get(`/leave/${leaveId}/affected-sessions`);
       setSelectedLeave(data.leave);
-      setAffectedSessions(data.sessions ?? []);
+      const list = data.sessions ?? [];
+      setAffectedSessions(list);
+      setSelectedSessionId((prev) => {
+        if (prev && list.some((s) => s.id === prev)) return prev;
+        const firstNeeding = list.find((s) => !s.substituteCoach);
+        return firstNeeding?.id || list[0]?.id || '';
+      });
     } catch (err) {
-      setError(err.response?.data?.error?.message ?? 'Could not load affected sessions.');
+      setFinderError(err.response?.data?.error?.message ?? 'Could not load affected sessions.');
     } finally {
       setLoadingSessions(false);
     }
@@ -96,17 +113,19 @@ export default function AdminAttendanceLeavePage() {
   async function handleAssignSubstitute(sessionId, substituteCoachId) {
     if (!substituteCoachId) return;
     setAssigningId(sessionId);
+    setFinderError('');
     setError('');
     setNotice('');
     try {
       await api.post(`/leave/sessions/${sessionId}/assign-substitute`, { substituteCoachId });
-      setNotice('Substitute coach assigned and notified.');
+      setNotice('Substitute coach assigned, schedules updated, and coaches notified.');
+      setShowReassignFor((prev) => ({ ...prev, [sessionId]: false }));
       if (selectedLeave) {
         await openSubstituteFinder(selectedLeave.id);
       }
       await loadRequests();
     } catch (err) {
-      setError(err.response?.data?.error?.message ?? 'Failed to assign substitute.');
+      setFinderError(err.response?.data?.error?.message ?? 'Failed to assign substitute.');
     } finally {
       setAssigningId('');
     }
@@ -241,6 +260,7 @@ export default function AdminAttendanceLeavePage() {
                           {lr.coach.firstName} {lr.coach.lastName}
                         </strong>
                         <span className={`session-tag ${badge.cls}`}>{badge.label}</span>
+                        <span className="session-tag next">{LEAVE_TYPE_LABEL[lr.type] || lr.type || 'Personal Leave'}</span>
                         {lr.status === 'APPROVED' && lr.awaitingSubstituteCount > 0 && (
                           <span className="session-tag live" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                             <AlertTriangle size={13} /> {lr.awaitingSubstituteCount} session(s) awaiting substitute
@@ -249,7 +269,7 @@ export default function AdminAttendanceLeavePage() {
                       </div>
                       <div style={{ color: '#5d7465', fontSize: '0.875rem', marginTop: 4 }}>
                         <CalendarDays size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
-                        {new Date(lr.startsAt).toLocaleDateString()} – {new Date(lr.endsAt).toLocaleDateString()}
+                        {formatIstDate(lr.startsAt)} – {formatIstDate(lr.endsAt)}
                         {lr.coach.user?.email ? ` · ${lr.coach.user.email}` : ''}
                       </div>
                       <p style={{ margin: '8px 0 0', color: '#1f3b2b' }}>{lr.reason}</p>
@@ -327,7 +347,7 @@ export default function AdminAttendanceLeavePage() {
                 Affected sessions for {selectedLeave.coach.firstName} {selectedLeave.coach.lastName}
               </h2>
               <p>
-                {new Date(selectedLeave.startsAt).toLocaleDateString()} – {new Date(selectedLeave.endsAt).toLocaleDateString()} · Eligible coaches ranked least busy first
+                {formatIstDate(selectedLeave.startsAt)} – {formatIstDate(selectedLeave.endsAt)} · Eligible coaches ranked least busy first
               </p>
             </div>
             <button type="button" onClick={() => setSelectedLeave(null)} style={{ border: 0, background: 'transparent' }} aria-label="Close">
@@ -335,88 +355,186 @@ export default function AdminAttendanceLeavePage() {
             </button>
           </div>
 
+          <div style={{ background: '#f4faf6', border: '1px solid #d5e6da', borderRadius: 8, padding: '12px 14px', marginBottom: 16, fontSize: '0.84rem', color: '#274c35' }}>
+            <strong>How does Smart Substitute Finder work?</strong>
+            <div style={{ marginTop: 4 }}>
+              It scans all active coaches, excludes anyone on approved leave or already booked during the session window (IST), checks batch compatibility, and ranks eligible coaches by lowest daily and weekly session workload.
+            </div>
+          </div>
+
+          {finderError && (
+            <div className="login-error" role="alert" style={{ marginBottom: 14 }}>{finderError}</div>
+          )}
+
           {loadingSessions ? (
             <p style={{ color: '#6b8273' }}>Finding eligible substitutes…</p>
           ) : affectedSessions.length === 0 ? (
             <div style={{ padding: '16px 0', color: '#6b8273' }}>No scheduled sessions fall within this leave period.</div>
           ) : (
             <div style={{ display: 'grid', gap: 16 }}>
-              {affectedSessions.map((sess) => (
-                <article key={sess.id} style={{ border: '1px solid #e5ede7', borderRadius: 10, padding: 16 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
-                    <div>
-                      <strong style={{ fontSize: '1rem' }}>{sess.batch.name}</strong>
-                      <div style={{ color: '#5d7465', fontSize: '0.875rem', marginTop: 2 }}>
-                        {new Date(sess.scheduledStart).toLocaleString()} – {new Date(sess.scheduledEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </div>
-                    </div>
-                    {sess.substituteCoach ? (
-                      <span className="session-tag done" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <UserCheck size={14} /> Substitute: {sess.substituteCoach.firstName} {sess.substituteCoach.lastName}
-                      </span>
-                    ) : (
-                      <span className="session-tag live">Awaiting substitute</span>
-                    )}
-                  </div>
-
-                  {sess.suggestions.length === 0 ? (
-                    <div style={{ color: '#a82e22', fontSize: '0.875rem', background: '#fff5f4', padding: '10px 12px', borderRadius: 8 }}>
-                      No eligible substitute coach is available for this time slot (all active coaches are either on leave or booked).
-                    </div>
-                  ) : (
-                    <div style={{ display: 'grid', gap: 10 }}>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <span style={{ fontSize: '0.875rem', color: '#5d7465', fontWeight: 600 }}>Suggested (least busy):</span>
-                        {sess.suggestions.slice(0, 3).map((sug) => (
-                          <button
-                            key={sug.coachId}
-                            type="button"
-                            disabled={assigningId === sess.id}
-                            onClick={() => handleAssignSubstitute(sess.id, sug.coachId)}
-                            style={{
-                              border: '1px solid #cce0d2',
-                              background: '#f7faf8',
-                              color: '#194a34',
-                              borderRadius: 8,
-                              padding: '8px 12px',
-                              fontSize: '0.875rem',
-                              fontWeight: 600,
-                            }}
-                          >
-                            Assign {sug.name} ({sug.daySessions} today · {sug.weekSessions} this week)
-                          </button>
-                        ))}
-                      </div>
-
-                      {sess.suggestions.length > 3 && (
-                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                          <select
-                            value={manualChoice[sess.id] ?? ''}
-                            onChange={(e) => setManualChoice((prev) => ({ ...prev, [sess.id]: e.target.value }))}
-                            style={{ height: 38, padding: '0 10px', border: '1px solid #d4ded6', borderRadius: 6 }}
-                          >
-                            <option value="">Select another eligible coach…</option>
-                            {sess.suggestions.slice(3).map((sug) => (
-                              <option key={sug.coachId} value={sug.coachId}>
-                                {sug.name} ({sug.daySessions} today · {sug.weekSessions} this week)
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            className="admin-action"
-                            style={{ height: 38 }}
-                            disabled={!manualChoice[sess.id] || assigningId === sess.id}
-                            onClick={() => handleAssignSubstitute(sess.id, manualChoice[sess.id])}
-                          >
-                            Assign selected
-                          </button>
+              {/* Step 1: Select an affected session */}
+              <div>
+                <div style={{ fontSize: '0.875rem', fontWeight: 700, color: '#194a34', marginBottom: 8 }}>
+                  Affected scheduled sessions ({affectedSessions.length}) — select a session:
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+                  {affectedSessions.map((sess) => {
+                    const isSelected = sess.id === selectedSessionId;
+                    return (
+                      <button
+                        key={sess.id}
+                        type="button"
+                        onClick={() => setSelectedSessionId(sess.id)}
+                        style={{
+                          textAlign: 'left',
+                          padding: 12,
+                          borderRadius: 10,
+                          border: isSelected ? '2px solid #194a34' : '1px solid #dce8df',
+                          background: isSelected ? '#f4faf6' : '#fff',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <strong>{sess.batch.name}</strong>
+                          {sess.substituteCoach ? (
+                            <span className="session-tag done">Assigned</span>
+                          ) : (
+                            <span className="session-tag live">Needs Sub</span>
+                          )}
                         </div>
+                        <div style={{ fontSize: '0.8rem', color: '#5d7465', marginTop: 4 }}>
+                          {formatIstDateTime(sess.scheduledStart)} – {formatIstTime(sess.scheduledEnd)} IST
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Step 2: Eligible substitutes for the selected session */}
+              {affectedSessions
+                .filter((s) => s.id === selectedSessionId)
+                .map((sess) => {
+                  const isAssigned = Boolean(sess.substituteCoach);
+                  const showCandidates = !isAssigned || Boolean(showReassignFor[sess.id]);
+                  return (
+                    <article key={sess.id} style={{ border: '1px solid #e5ede7', borderRadius: 10, padding: 16 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+                        <div>
+                          <strong style={{ fontSize: '1rem' }}>{sess.batch.name}</strong>
+                          <div style={{ color: '#5d7465', fontSize: '0.875rem', marginTop: 2 }}>
+                            {formatIstDateTime(sess.scheduledStart)} – {formatIstTime(sess.scheduledEnd)} IST
+                          </div>
+                          {sess.excludedSummary && (sess.excludedSummary.onLeave > 0 || sess.excludedSummary.timeClash > 0) && (
+                            <div style={{ fontSize: '0.78rem', color: '#6b8273', marginTop: 2 }}>
+                              Excluded: {sess.excludedSummary.onLeave} on approved leave, {sess.excludedSummary.timeClash} with time clash
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          {isAssigned ? (
+                            <>
+                              <span className="session-tag done" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                <UserCheck size={14} /> Substitute: {sess.substituteCoach.firstName} {sess.substituteCoach.lastName}
+                              </span>
+                              <button
+                                type="button"
+                                className="admin-action-secondary"
+                                style={{ height: 32, padding: '0 10px', fontSize: '0.78rem' }}
+                                onClick={() => setShowReassignFor((p) => ({ ...p, [sess.id]: !p[sess.id] }))}
+                              >
+                                {showReassignFor[sess.id] ? 'Hide options' : 'Change substitute'}
+                              </button>
+                            </>
+                          ) : (
+                            <span className="session-tag live">Awaiting substitute</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {showCandidates && (
+                        sess.suggestions.length === 0 ? (
+                          <div style={{ color: '#a82e22', fontSize: '0.875rem', background: '#fff5f4', padding: '10px 12px', borderRadius: 8 }}>
+                            No eligible substitute coach is available for this time slot (all active coaches are either on leave or booked).
+                          </div>
+                        ) : (
+                          <div style={{ display: 'grid', gap: 10 }}>
+                            <div style={{ fontSize: '0.875rem', color: '#5d7465', fontWeight: 600 }}>
+                              Eligible substitutes (ranked by least workload):
+                            </div>
+                            <div style={{ display: 'grid', gap: 8 }}>
+                              {sess.suggestions.slice(0, 3).map((sug, idx) => (
+                                <div
+                                  key={sug.coachId}
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    flexWrap: 'wrap',
+                                    gap: 10,
+                                    border: '1px solid #dce8df',
+                                    background: idx === 0 ? '#f4faf6' : '#fafcfa',
+                                    borderRadius: 8,
+                                    padding: '10px 12px',
+                                  }}
+                                >
+                                  <div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                      <strong style={{ color: '#194a34' }}>{sug.name}</strong>
+                                      {idx === 0 && <span className="session-tag done">Best Match</span>}
+                                      {sug.batchAssigned && <span className="session-tag next">Batch Coach</span>}
+                                      <span className="session-tag next">
+                                        Workload: {sug.workloadLevel || 'Low'} ({sug.daySessions} today · {sug.weekSessions} this week)
+                                      </span>
+                                    </div>
+                                    <div style={{ fontSize: '0.8rem', color: '#4a6353', marginTop: 4 }}>
+                                      {sug.eligibilityReason}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="admin-action"
+                                    style={{ height: 34, padding: '0 12px', fontSize: '0.8125rem' }}
+                                    disabled={assigningId === sess.id}
+                                    onClick={() => handleAssignSubstitute(sess.id, sug.coachId)}
+                                  >
+                                    {assigningId === sess.id ? 'Assigning…' : 'Assign Substitute'}
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+
+                            {sess.suggestions.length > 3 && (
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                                <select
+                                  value={manualChoice[sess.id] ?? ''}
+                                  onChange={(e) => setManualChoice((prev) => ({ ...prev, [sess.id]: e.target.value }))}
+                                  style={{ height: 38, padding: '0 10px', border: '1px solid #d4ded6', borderRadius: 6 }}
+                                >
+                                  <option value="">Select another eligible coach…</option>
+                                  {sess.suggestions.slice(3).map((sug) => (
+                                    <option key={sug.coachId} value={sug.coachId}>
+                                      {sug.name} — {sug.workloadLevel || 'Low'} ({sug.daySessions} today · {sug.weekSessions} this week)
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  className="admin-action"
+                                  style={{ height: 38 }}
+                                  disabled={!manualChoice[sess.id] || assigningId === sess.id}
+                                  onClick={() => handleAssignSubstitute(sess.id, manualChoice[sess.id])}
+                                >
+                                  Assign selected
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )
                       )}
-                    </div>
-                  )}
-                </article>
-              ))}
+                    </article>
+                  );
+                })}
             </div>
           )}
         </section>

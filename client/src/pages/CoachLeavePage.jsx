@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CalendarDays, Check, Clock3, X, XCircle } from 'lucide-react';
 import api from '../services/api.js';
+import { formatIstDate, formatIstDateTime } from '../utils/ist.js';
 
 const STATUS_BADGE = {
   PENDING: { label: 'Pending', cls: 'live' },
@@ -9,15 +10,23 @@ const STATUS_BADGE = {
   CANCELLED: { label: 'Cancelled', cls: 'next' },
 };
 
+const LEAVE_TYPE_LABEL = {
+  SICK: 'Sick Leave',
+  PERSONAL: 'Personal Leave',
+  WORK: 'Work Leave',
+};
+
 export default function CoachLeavePage() {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [leaveType, setLeaveType] = useState('PERSONAL');
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [reason, setReason] = useState('');
+  const [lastAffected, setLastAffected] = useState([]);
 
   async function loadRequests() {
     setLoading(true);
@@ -42,10 +51,11 @@ export default function CoachLeavePage() {
     setNotice('');
     setSubmitting(true);
     try {
-      await api.post('/leave', { startsAt, endsAt, reason });
+      const { data } = await api.post('/leave', { type: leaveType, startsAt, endsAt, reason });
       setStartsAt('');
       setEndsAt('');
       setReason('');
+      setLastAffected(data.affectedSessions ?? []);
       setNotice('Leave request submitted. Academy admin has been notified.');
       await loadRequests();
     } catch (err) {
@@ -85,6 +95,12 @@ export default function CoachLeavePage() {
           <span>{notice}</span>
         </div>
       )}
+      {lastAffected.length > 0 && (
+        <div className="admin-panel" style={{ padding: 14, marginBottom: 16, borderLeft: '4px solid #194a34' }}>
+          <strong>Affected scheduled sessions ({lastAffected.length}):</strong>{' '}
+          {lastAffected.map((s) => `${s.batch?.name} (${formatIstDateTime(s.scheduledStart)})`).join(', ')}
+        </div>
+      )}
 
       <div className="coach-grid">
         <section className="coach-panel" style={{ padding: 24 }}>
@@ -95,6 +111,19 @@ export default function CoachLeavePage() {
             </div>
           </div>
           <form onSubmit={handleSubmit} className="login-form" style={{ marginTop: 0 }}>
+            <div>
+              <label htmlFor="leave-type" style={{ display: 'block', marginBottom: 6 }}>Leave type</label>
+              <select
+                id="leave-type"
+                value={leaveType}
+                onChange={(e) => setLeaveType(e.target.value)}
+                style={{ width: '100%', height: 44, padding: '0 12px', border: '1px solid #d4ded6', borderRadius: 8, background: '#fff' }}
+              >
+                <option value="PERSONAL">Personal Leave</option>
+                <option value="WORK">Work / Official Duty Leave</option>
+                <option value="SICK">Sick Leave (no advance notice required)</option>
+              </select>
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
                 <label htmlFor="leave-start" style={{ display: 'block', marginBottom: 6 }}>Start date</label>
@@ -168,14 +197,21 @@ export default function CoachLeavePage() {
                     }}
                   >
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
                         <CalendarDays size={16} />
                         <strong>
-                          {new Date(reqItem.startsAt).toLocaleDateString()} – {new Date(reqItem.endsAt).toLocaleDateString()}
+                          {formatIstDate(reqItem.startsAt)} – {formatIstDate(reqItem.endsAt)}
                         </strong>
                         <span className={`session-tag ${badge.cls}`}>{badge.label}</span>
+                        <span className="session-tag next">{LEAVE_TYPE_LABEL[reqItem.type] || reqItem.type || 'Personal Leave'}</span>
                       </div>
                       <p style={{ margin: '4px 0 0', color: '#4a6353', fontSize: '0.9375rem' }}>{reqItem.reason}</p>
+                      {reqItem.affectedSessions?.length > 0 && (
+                        <div style={{ marginTop: 8, fontSize: '0.8125rem', color: '#5d7465' }}>
+                          <strong>Affected sessions ({reqItem.affectedSessions.length}):</strong>{' '}
+                          {reqItem.affectedSessions.map((s) => `${s.batch?.name} (${formatIstDateTime(s.scheduledStart)})`).join(', ')}
+                        </div>
+                      )}
                       {reqItem.reviewNote && (
                         <p style={{ margin: '6px 0 0', color: '#6b8273', fontSize: '0.875rem' }}>
                           Admin remark: {reqItem.reviewNote}

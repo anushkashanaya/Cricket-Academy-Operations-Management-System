@@ -6,6 +6,7 @@ import {
   LogOut, Menu, ShieldCheck, UserRound, Users, Wallet, X,
 } from 'lucide-react';
 import { useAuth } from './context/AuthContext.jsx';
+import { resolveAssetUrl } from './services/api.js';
 import CoachLeavePage from './pages/CoachLeavePage.jsx';
 import AdminAttendanceLeavePage from './pages/AdminAttendanceLeavePage.jsx';
 import AdminPayrollPage from './pages/AdminPayrollPage.jsx';
@@ -215,25 +216,14 @@ function LoginPage() {
               {submitting ? <><span className="button-spinner" /> Signing in…</> : <>Sign in securely <ArrowRight size={16} /></>}
             </button>
           </form>
-          {authMode === 'local' ? (
-            <div className="login-help local-auth-help">
-              <ShieldCheck size={16} />
-              <span>
-                <strong>Local demo mode</strong> (standalone mode)<br />
-                Admin: admin@rxcricket.local / AdminDemo123!<br />
-                Coach: coach@rxcricket.local / CoachDemo123!
-              </span>
-            </div>
-          ) : (
-            <div className="login-help">
-              <ShieldCheck size={16} />
-              <span>
-                Your account role determines the workspace you can access.<br />
-                Admin: admin@rxcricket.local / AdminDemo123!<br />
-                Coach: coach@rxcricket.local / CoachDemo123!
-              </span>
-            </div>
-          )}
+          <div className="login-help">
+            <ShieldCheck size={16} />
+            <span>
+              {authMode === 'local'
+                ? 'Local demo mode is active. Use your assigned staff email and password.'
+                : 'Your account role determines the workspace you can access. Contact your academy administrator if you need access.'}
+            </span>
+          </div>
         </div>
         <div className="login-copyright">© 2026 RX Cricket Academy <span>·</span> Staff access only</div>
       </section>
@@ -385,7 +375,17 @@ function Sidebar({ role }) {
             aria-expanded={accountMenuOpen}
             aria-label="Account menu"
           >
-            <div className="account-avatar">{getInitials(display)}</div>
+            <div className="account-avatar" style={{ overflow: 'hidden' }}>
+              {user?.avatarUrl ? (
+                <img
+                  src={resolveAssetUrl(user.avatarUrl)}
+                  alt={display}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                getInitials(display)
+              )}
+            </div>
             <div className="account-name">
               <strong>{display}</strong>
               <small>{role === 'ADMIN' ? 'Admin' : 'Coach'}</small>

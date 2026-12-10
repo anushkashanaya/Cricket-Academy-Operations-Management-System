@@ -60,6 +60,7 @@ export function formatDbUserToPublic(dbUser, coachStatus = null) {
     phone: dbUser.phone ?? dbUser.coach?.phone ?? '',
     dateOfBirth: formatDateOnly(dbUser.dateOfBirth),
     address: dbUser.address ?? '',
+    avatarUrl: dbUser.avatarUrl ?? null,
     accountStatus: dbUser.status || 'ACTIVE',
     status: coachStatus,
     coachId: dbUser.coach?.id || null,
@@ -106,8 +107,8 @@ export function createAuthRouter(prisma) {
       }
     }
 
-    // Fallback store authentication
-    if (!user) {
+    // Fallback store authentication is ONLY permitted when DEMO_MODE=true is explicitly set
+    if (!user && process.env.DEMO_MODE === 'true') {
       const match = store.getUserByEmail(email);
       if (match && (match.status || 'ACTIVE') === 'ACTIVE') {
         let validPassword = false;
@@ -115,8 +116,8 @@ export function createAuthRouter(prisma) {
           validPassword = await bcrypt.compare(password, match.passwordHash);
         } else {
           validPassword =
-            (match.role === 'ADMIN' && (password === 'AdminDemo123!' || (process.env.ADMIN_PASSWORD && password === process.env.ADMIN_PASSWORD))) ||
-            (match.role === 'COACH' && (password === 'CoachDemo123!' || (process.env.COACH_PASSWORD && password === process.env.COACH_PASSWORD)));
+            (match.role === 'ADMIN' && Boolean(process.env.ADMIN_PASSWORD) && password === process.env.ADMIN_PASSWORD) ||
+            (match.role === 'COACH' && Boolean(process.env.COACH_PASSWORD) && password === process.env.COACH_PASSWORD);
         }
 
         if (validPassword) {

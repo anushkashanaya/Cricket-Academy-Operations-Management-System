@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../../middleware/require-auth.js';
+import { getIstDayBounds } from '../../utils/ist.js';
 
 const checkInSchema = z.object({
   note: z.string().trim().max(500).optional(),
@@ -10,16 +11,19 @@ export function createAttendanceRouter(prisma) {
   const router = Router();
   router.use(requireAuth);
 
-  // Coach views own attendance; Admin views all or filtered by coachId
+  // Coach views own attendance (+ approved leaves & completed sessions); Admin views all or filtered by coachId
   router.get('/', async (req, res, next) => {
     try {
       const where = {};
+      let targetCoachId = null;
       if (req.auth.role === 'COACH') {
         const coach = await prisma.coach.findUnique({ where: { userId: req.auth.sub }, select: { id: true } });
-        if (!coach) return res.json({ records: [] });
+        if (!coach) return res.json({ records: [], leaves: [], completedSessions: [] });
         where.coachId = coach.id;
+        targetCoachId = coach.id;
       } else if (req.query.coachId) {
         where.coachId = String(req.query.coachId);
+        targetCoachId = String(req.query.coachId);
       }
 
       const records = await prisma.coachAttendance.findMany({
@@ -28,10 +32,27 @@ export function createAttendanceRouter(prisma) {
           coach: { select: { id: true, firstName: true, lastName: true } },
         },
         orderBy: { checkInAt: 'desc' },
-        take: 100,
+        take: 150,
       });
 
-      res.json({ records });
+      let leaves = [];
+      let completedSessions = [];
+      if (targetCoachId && prisma.leaveRequest && prisma.session) {
+        [leaves, completedSessions] = await Promise.all([
+          prisma.leaveRequest.findMany({
+            where: { coachId: targetCoachId, status: 'APPROVED' },
+            select: { id: true, type: true, startsAt: true, endsAt: true, reason: true },
+            orderBy: { startsAt: 'desc' },
+          }),
+          prisma.session.findMany({
+            where: { coachId: targetCoachId, status: 'COMPLETED' },
+            select: { id: true, scheduledStart: true, scheduledEnd: true },
+            orderBy: { scheduledStart: 'desc' },
+          }),
+        ]);
+      }
+
+      res.json({ records, leaves, completedSessions });
     } catch (err) {
       next(err);
     }
@@ -50,10 +71,7 @@ export function createAttendanceRouter(prisma) {
         return res.status(404).json({ error: { code: 'COACH_NOT_FOUND', message: 'Coach profile not found.' } });
       }
 
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const todayEnd = new Date();
-      todayEnd.setHours(23, 59, 59, 999);
+      const { startUtc: todayStart, endUtc: todayEnd } = getIstDayBounds();
 
       const existing = await prisma.coachAttendance.findFirst({
         where: {

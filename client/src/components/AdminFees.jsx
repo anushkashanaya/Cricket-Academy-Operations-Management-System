@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpRight, CircleDollarSign, Clock3,
+  ArrowUpRight, CircleDollarSign, Clock3, Download,
   FileText, Printer, Search, ShieldCheck, Users, Wallet, X,
 } from 'lucide-react';
-import { getFees, getFeeSummary, recordPayment } from '../services/feeService.js';
+import { downloadReceiptPdf, getFees, getFeeSummary, recordPayment } from '../services/feeService.js';
+import { formatIstDate } from '../utils/ist.js';
 import PaginationControls from './PaginationControls.jsx';
 
 const PAGE_SIZE = 15;
@@ -30,7 +31,9 @@ export default function AdminFees() {
     method: 'UPI',
     reference: '',
     note: '',
+    idempotencyKey: '',
   });
+  const [submittingPayment, setSubmittingPayment] = useState(false);
 
   const loadData = useCallback(async () => {
     if (abortRef.current) {
@@ -97,50 +100,48 @@ export default function AdminFees() {
   const openPaymentModal = (feeRecord) => {
     setSelectedFee(feeRecord);
     setPaymentForm({
-      amount: feeRecord.dueAmount > 0 ? String(feeRecord.dueAmount) : '4500',
+      amount: feeRecord.dueAmount > 0 ? String(feeRecord.dueAmount) : '',
       method: 'UPI',
-      reference: `UPI/${new Date().getFullYear()}/${Math.floor(10000 + Math.random() * 90000)}`,
-      note: 'Quarterly membership installment',
+      reference: '',
+      note: '',
+      idempotencyKey: `pay-${feeRecord.id}-${Date.now()}`,
     });
     setShowPaymentModal(true);
   };
 
   const openReceiptModal = (feeRecord, payment) => {
     setSelectedFee(feeRecord);
-    setSelectedReceipt(payment || (feeRecord.payments && feeRecord.payments[0]) || {
-      id: 'pay-receipt',
-      amount: feeRecord.paidAmount,
-      method: 'UPI',
-      reference: 'TXN-SETTLED',
-      paidAt: feeRecord.lastPaymentDate || new Date().toISOString(),
-    });
+    setSelectedReceipt(payment || (feeRecord.payments && feeRecord.payments[0]) || null);
     setShowReceiptModal(true);
   };
 
   const handlePaymentSubmit = async (e) => {
     e.preventDefault();
-    if (!selectedFee) return;
+    if (!selectedFee || submittingPayment) return;
 
+    setSubmittingPayment(true);
     try {
       const result = await recordPayment({
-        feeId: selectedFee.id,
+        enrollmentId: selectedFee.id,
         amount: Number(paymentForm.amount),
         method: paymentForm.method,
         reference: paymentForm.reference,
         note: paymentForm.note,
+        idempotencyKey: paymentForm.idempotencyKey,
       });
 
       setNoticeType('success');
-      setNotice(`Payment of ₹${Number(paymentForm.amount).toLocaleString()} recorded for ${selectedFee.playerName}.`);
+      setNotice(`Payment of ₹${Number(paymentForm.amount).toLocaleString('en-IN')} recorded for ${selectedFee.playerName}.`);
       setShowPaymentModal(false);
       await loadData();
-      // Auto open receipt
       if (result?.payment) {
         openReceiptModal(result.feeRecord || selectedFee, result.payment);
       }
     } catch (err) {
       setNoticeType('error');
       setNotice(err.message || 'Failed to record payment.');
+    } finally {
+      setSubmittingPayment(false);
     }
   };
 
@@ -304,7 +305,7 @@ export default function AdminFees() {
                     </td>
 
                     <td>
-                      <span className="fee-due-date">{item.dueDate}</span>
+                      <span className="fee-due-date">{formatIstDate(item.dueDate)}</span>
                     </td>
 
                     <td>
@@ -456,9 +457,9 @@ export default function AdminFees() {
                 <button
                   type="submit"
                   className="admin-action"
-                  disabled={!paymentForm.amount || Number(paymentForm.amount) <= 0}
+                  disabled={submittingPayment || !paymentForm.amount || Number(paymentForm.amount) <= 0}
                 >
-                  Record Payment &amp; Issue Receipt
+                  {submittingPayment ? 'Recording…' : 'Record Payment & Issue Receipt'}
                 </button>
               </div>
             </form>
@@ -491,8 +492,8 @@ export default function AdminFees() {
                   <small>Academy Operations &amp; Coaching Center</small>
                 </div>
                 <div className="receipt-meta">
-                  <span>Receipt #: {selectedReceipt.reference || 'RX-PAY-2026'}</span>
-                  <span>Date: {new Date(selectedReceipt.paidAt || Date.now()).toLocaleDateString()}</span>
+                  <span>Receipt #: {selectedReceipt.receiptNumber || `RXCA-RCPT-${String(selectedReceipt.id || selectedFee.id).slice(-8).toUpperCase()}`}</span>
+                  <span>Date: {formatIstDate(selectedReceipt.paidAt || Date.now())}</span>
                 </div>
               </div>
 
@@ -505,7 +506,7 @@ export default function AdminFees() {
                 </div>
                 <div className="receipt-row">
                   <span>Guardian Name:</span>
-                  <span>{selectedFee.guardianName}</span>
+                  <span>{selectedFee.guardianName || '—'}</span>
                 </div>
                 <div className="receipt-row">
                   <span>Enrolled Package:</span>
@@ -525,7 +526,7 @@ export default function AdminFees() {
 
               <div className="receipt-total-row">
                 <span>Total Amount Received:</span>
-                <strong>₹{Number(selectedReceipt.amount || selectedFee.paidAmount).toLocaleString()}</strong>
+                <strong>₹{Number(selectedReceipt.amount || selectedFee.paidAmount).toLocaleString('en-IN')}</strong>
               </div>
 
               <div className="receipt-foot">
@@ -541,6 +542,17 @@ export default function AdminFees() {
                 onClick={() => setShowReceiptModal(false)}
               >
                 Close
+              </button>
+              <button
+                type="button"
+                className="admin-action-secondary"
+                onClick={() => downloadReceiptPdf({
+                  paymentId: selectedReceipt.id,
+                  enrollmentId: selectedFee.id,
+                  filenameHint: selectedFee.playerName,
+                })}
+              >
+                <Download size={15} /> Download PDF
               </button>
               <button
                 type="button"

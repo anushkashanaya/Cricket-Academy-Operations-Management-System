@@ -2,8 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../../middleware/require-auth.js';
 import { createNotification, notifyAdmins } from '../notifications/notifications.service.js';
+import { getIstDayBounds } from '../../utils/ist.js';
 
 const submitLeaveSchema = z.object({
+  type: z.enum(['WORK', 'PERSONAL', 'SICK']).default('PERSONAL'),
   startsAt: z.string().min(1),
   endsAt: z.string().min(1),
   reason: z.string().trim().min(3, 'Please provide a reason (at least 3 characters).').max(1000),
@@ -19,14 +21,14 @@ const assignSubstituteSchema = z.object({
 });
 
 function parseDateRange(startsAtStr, endsAtStr) {
-  const start = new Date(startsAtStr);
-  const end = new Date(endsAtStr);
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(startsAtStr)
+    ? new Date(`${startsAtStr}T00:00:00+05:30`)
+    : new Date(startsAtStr);
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(endsAtStr)
+    ? new Date(`${endsAtStr}T23:59:59.999+05:30`)
+    : new Date(endsAtStr);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
     return { error: 'Invalid start or end date.' };
-  }
-  // Normalize end to end of day if date-only string (YYYY-MM-DD)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(endsAtStr)) {
-    end.setHours(23, 59, 59, 999);
   }
   if (start > end) {
     return { error: 'Start date must be on or before end date.' };
@@ -52,7 +54,24 @@ export function createLeaveRouter(prisma) {
         where: { coachId: coach.id },
         orderBy: { createdAt: 'desc' },
       });
-      res.json({ requests });
+      const enriched = await Promise.all(
+        requests.map(async (lr) => {
+          const affectedSessions = await prisma.session.findMany({
+            where: {
+              OR: [{ coachId: lr.coachId }, { originalCoachId: lr.coachId }],
+              scheduledStart: { gte: lr.startsAt, lte: lr.endsAt },
+              status: { in: ['SCHEDULED', 'RESCHEDULED'] },
+            },
+            include: {
+              batch: { select: { id: true, name: true } },
+              substituteCoach: { select: { id: true, firstName: true, lastName: true } },
+            },
+            orderBy: { scheduledStart: 'asc' },
+          });
+          return { ...lr, affectedSessions };
+        })
+      );
+      res.json({ requests: enriched });
     } catch (err) {
       next(err);
     }
@@ -93,6 +112,7 @@ export function createLeaveRouter(prisma) {
       const leave = await prisma.leaveRequest.create({
         data: {
           coachId: coach.id,
+          type: parsed.data.type,
           startsAt: start,
           endsAt: end,
           reason: parsed.data.reason,
@@ -100,12 +120,24 @@ export function createLeaveRouter(prisma) {
         },
       });
 
-      await notifyAdmins(prisma, {
-        title: 'New coach leave request',
-        body: `${coach.firstName} ${coach.lastName} requested leave from ${start.toLocaleDateString()} to ${end.toLocaleDateString()}.`,
+      const affectedSessions = await prisma.session.findMany({
+        where: {
+          coachId: coach.id,
+          scheduledStart: { gte: start, lte: end },
+          status: { in: ['SCHEDULED', 'RESCHEDULED'] },
+        },
+        include: {
+          batch: { select: { id: true, name: true } },
+        },
+        orderBy: { scheduledStart: 'asc' },
       });
 
-      res.status(201).json({ leave });
+      await notifyAdmins(prisma, {
+        title: `New ${parsed.data.type.toLowerCase()} leave request`,
+        body: `${coach.firstName} ${coach.lastName} requested ${parsed.data.type.toLowerCase()} leave (${affectedSessions.length} session(s) affected).`,
+      });
+
+      res.status(201).json({ leave, affectedSessions });
     } catch (err) {
       next(err);
     }
@@ -261,6 +293,10 @@ export function createLeaveRouter(prisma) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Leave request not found.' } });
       }
 
+      if (leave.status !== 'APPROVED') {
+        return res.json({ leave, sessions: [], requiresApproval: true });
+      }
+
       const sessions = await prisma.session.findMany({
         where: {
           OR: [{ coachId: leave.coachId }, { originalCoachId: leave.coachId }],
@@ -278,24 +314,28 @@ export function createLeaveRouter(prisma) {
 
       const activeCoaches = await prisma.coach.findMany({
         where: { status: 'ACTIVE', id: { not: leave.coachId } },
-        select: { id: true, firstName: true, lastName: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          specialization: true,
+          batchAssignments: { select: { batchId: true } },
+        },
       });
 
       const sessionsWithSuggestions = await Promise.all(
         sessions.map(async (session) => {
-          const dayStart = new Date(session.scheduledStart);
-          dayStart.setHours(0, 0, 0, 0);
-          const dayEnd = new Date(session.scheduledStart);
-          dayEnd.setHours(23, 59, 59, 999);
-
-          const weekStart = new Date(dayStart);
-          weekStart.setDate(weekStart.getDate() - 3);
-          const weekEnd = new Date(dayEnd);
-          weekEnd.setDate(weekEnd.getDate() + 3);
+          const { startUtc: dayStart, endUtc: dayEnd } = getIstDayBounds(new Date(session.scheduledStart));
+          const weekStart = new Date(dayStart.getTime() - 3 * 86400000);
+          const weekEnd = new Date(dayEnd.getTime() + 3 * 86400000);
 
           const eligible = [];
+          const excludedSummary = { onLeave: 0, timeClash: 0 };
 
           for (const candidate of activeCoaches) {
+            if (session.substituteCoachId && candidate.id === session.substituteCoachId) {
+              continue;
+            }
             // 1. Check approved leave covering session date
             const onLeave = await prisma.leaveRequest.findFirst({
               where: {
@@ -306,7 +346,10 @@ export function createLeaveRouter(prisma) {
               },
               select: { id: true },
             });
-            if (onLeave) continue;
+            if (onLeave) {
+              excludedSummary.onLeave += 1;
+              continue;
+            }
 
             // 2. Check overlapping session at the same time
             const overlap = await prisma.session.findFirst({
@@ -319,9 +362,12 @@ export function createLeaveRouter(prisma) {
               },
               select: { id: true },
             });
-            if (overlap) continue;
+            if (overlap) {
+              excludedSummary.timeClash += 1;
+              continue;
+            }
 
-            // 3. Calculate workload (day + week) for ranking least busy first
+            // 3. Calculate workload (day + week) and batch familiarity
             const [daySessions, weekSessions] = await Promise.all([
               prisma.session.count({
                 where: {
@@ -339,20 +385,43 @@ export function createLeaveRouter(prisma) {
               }),
             ]);
 
+            const batchAssigned = candidate.batchAssignments.some((b) => b.batchId === session.batchId);
+            const workloadLevel = daySessions === 0 && weekSessions <= 2
+              ? 'Low'
+              : daySessions <= 1 && weekSessions <= 4
+                ? 'Moderate'
+                : 'High';
+            const batchNote = batchAssigned
+              ? `Assigned to ${session.batch?.name || 'batch'}`
+              : 'Available for cross-batch cover';
+            const specNote = candidate.specialization ? ` · ${candidate.specialization}` : '';
+            const eligibilityReason = `Available (no leave or time clash) · ${batchNote}${specNote}`;
+
             eligible.push({
               coachId: candidate.id,
               name: `${candidate.firstName} ${candidate.lastName}`,
+              specialization: candidate.specialization || null,
+              batchAssigned,
               daySessions,
               weekSessions,
+              workloadLevel,
+              eligibilityReason,
             });
           }
 
-          eligible.sort((a, b) => a.daySessions - b.daySessions || a.weekSessions - b.weekSessions || a.name.localeCompare(b.name));
+          // Rank by least workload (daySessions, weekSessions), breaking ties with batch familiarity
+          eligible.sort((a, b) =>
+            a.daySessions - b.daySessions ||
+            a.weekSessions - b.weekSessions ||
+            Number(b.batchAssigned) - Number(a.batchAssigned) ||
+            a.name.localeCompare(b.name)
+          );
 
           return {
             ...session,
             needsSubstitute: session.coachId === leave.coachId && !session.substituteCoachId,
             suggestions: eligible,
+            excludedSummary,
           };
         })
       );
@@ -382,6 +451,26 @@ export function createLeaveRouter(prisma) {
         }
         if (!['SCHEDULED', 'RESCHEDULED'].includes(session.status)) {
           throw { status: 400, code: 'INVALID_SESSION_STATUS', message: 'Only scheduled or rescheduled sessions can be assigned a substitute.' };
+        }
+
+        const originalCoachId = session.originalCoachId ?? session.coachId;
+        if (substituteCoachId === originalCoachId) {
+          throw { status: 400, code: 'INVALID_SUBSTITUTE', message: 'Substitute coach must be different from the original coach.' };
+        }
+        if (session.substituteCoachId === substituteCoachId) {
+          throw { status: 409, code: 'ALREADY_ASSIGNED', message: 'This substitute coach is already assigned to this session.' };
+        }
+
+        const approvedLeave = await tx.leaveRequest.findFirst({
+          where: {
+            coachId: originalCoachId,
+            status: 'APPROVED',
+            startsAt: { lte: session.scheduledStart },
+            endsAt: { gte: session.scheduledStart },
+          },
+        });
+        if (!approvedLeave) {
+          throw { status: 400, code: 'LEAVE_NOT_APPROVED', message: 'Cannot assign a substitute unless the coach has an approved leave request covering this session.' };
         }
 
         const subCoach = await tx.coach.findUnique({
@@ -456,8 +545,22 @@ export function createLeaveRouter(prisma) {
         await createNotification(prisma, {
           userId: result.subCoach.userId,
           title: 'Substitute session assigned',
-          body: `You have been assigned as substitute for ${result.updatedSession.batch.name} on ${result.updatedSession.scheduledStart.toLocaleString()}.`,
+          body: `You have been assigned as substitute for ${result.updatedSession.batch.name} on ${result.updatedSession.scheduledStart.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST.`,
         });
+      }
+
+      if (result.updatedSession.originalCoachId) {
+        const origCoach = await prisma.coach.findUnique({
+          where: { id: result.updatedSession.originalCoachId },
+          select: { userId: true },
+        });
+        if (origCoach?.userId) {
+          await createNotification(prisma, {
+            userId: origCoach.userId,
+            title: 'Substitute assigned for your session',
+            body: `${result.subCoach.firstName} ${result.subCoach.lastName} will cover ${result.updatedSession.batch.name} while you are on leave.`,
+          });
+        }
       }
 
       res.json({ session: result.updatedSession });

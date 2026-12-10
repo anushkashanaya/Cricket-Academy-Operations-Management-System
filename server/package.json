@@ -8,7 +8,8 @@
     "start": "node src/index.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "node prisma/seed.js"
+    "db:seed": "node prisma/seed.js",
+    "db:demo": "node prisma/demo-update.js"
   },
   "dependencies": {
     "@prisma/client": "^6.16.2",

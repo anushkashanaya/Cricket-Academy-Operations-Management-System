@@ -7,6 +7,7 @@ import {
   addCoach,
   getCoaches,
   resetCoaches,
+  updateCoachPayRate,
 } from '../services/coachService.js';
 import CoachProfileModal from './CoachProfileModal.jsx';
 import PaginationControls from './PaginationControls.jsx';
@@ -45,6 +46,9 @@ export default function CoachesDashboard() {
   const [currentPage, setCurrentPage] = useState(1);
   const [notice, setNotice] = useState('');
   const [selectedCoachId, setSelectedCoachId] = useState(null);
+  const [editingRateId, setEditingRateId] = useState(null);
+  const [rateForm, setRateForm] = useState({ compensationType: 'PER_SESSION', payRate: '' });
+  const [savingRate, setSavingRate] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const abortRef = useRef(null);
   const [newCoach, setNewCoach] = useState({
@@ -448,6 +452,7 @@ export default function CoachesDashboard() {
                     <th scope="col" className="col-name">Coach Name</th>
                     <th scope="col" className="col-specialization">Specialization</th>
                     <th scope="col" className="col-sessions">Sessions Today</th>
+                    <th scope="col" className="col-payrate">Pay Rate</th>
                     <th scope="col" className="col-actions">Profile</th>
                     <th scope="col" className="col-status">Current Status</th>
                   </tr>
@@ -488,6 +493,78 @@ export default function CoachesDashboard() {
                         <span className="coach-session-count">
                           <strong>{coach.sessionsToday ?? 0}</strong> session{coach.sessionsToday === 1 ? '' : 's'}
                         </span>
+                      </td>
+
+                      {/* Pay Rate Column */}
+                      <td className="col-payrate" onClick={(e) => e.stopPropagation()}>
+                        {editingRateId === coach.id ? (
+                          <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
+                            <select
+                              value={rateForm.compensationType}
+                              onChange={(e) => setRateForm((prev) => ({ ...prev, compensationType: e.target.value }))}
+                              style={{ padding: '2px 4px', fontSize: '12px' }}
+                            >
+                              <option value="PER_SESSION">Per Session</option>
+                              <option value="MONTHLY_SALARY">Monthly</option>
+                            </select>
+                            <input
+                              type="number"
+                              min="0"
+                              step="50"
+                              value={rateForm.payRate}
+                              onChange={(e) => setRateForm((prev) => ({ ...prev, payRate: e.target.value }))}
+                              placeholder="₹"
+                              style={{ width: '72px', padding: '2px 6px', fontSize: '12px' }}
+                            />
+                            <button
+                              type="button"
+                              disabled={savingRate || rateForm.payRate === ''}
+                              onClick={async () => {
+                                setSavingRate(true);
+                                try {
+                                  await updateCoachPayRate(coach.id, rateForm);
+                                  setEditingRateId(null);
+                                  await loadCoaches();
+                                } catch (err) {
+                                  setToast({ type: 'error', message: err.message || 'Failed to update pay rate.' });
+                                } finally {
+                                  setSavingRate(false);
+                                }
+                              }}
+                              className="view-profile-btn"
+                            >
+                              <Check size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingRateId(null)}
+                              className="view-profile-btn"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span style={{ fontSize: '13px', color: coach.rateConfigured ? 'inherit' : '#b45309' }}>
+                              {coach.rateConfigured && coach.payRate !== null
+                                ? `₹${Number(coach.payRate).toLocaleString('en-IN')} / ${coach.compensationType === 'MONTHLY_SALARY' ? 'mo' : 'session'}`
+                                : 'Not set'}
+                            </span>
+                            <button
+                              type="button"
+                              className="view-profile-btn"
+                              onClick={() => {
+                                setEditingRateId(coach.id);
+                                setRateForm({
+                                  compensationType: coach.compensationType || 'PER_SESSION',
+                                  payRate: coach.payRate !== null && coach.payRate !== undefined ? String(coach.payRate) : '',
+                                });
+                              }}
+                            >
+                              Edit
+                            </button>
+                          </div>
+                        )}
                       </td>
 
                       {/* View Profile Action Column */}

@@ -11,6 +11,7 @@
     "db:generate": "prisma generate --schema server/prisma/schema.prisma",
     "db:migrate": "prisma migrate dev --schema server/prisma/schema.prisma",
     "db:seed": "node server/prisma/seed.js",
+    "db:demo": "node server/prisma/demo-update.js",
     "db:import-json": "node server/prisma/import-json.js"
   },
   "devDependencies": {

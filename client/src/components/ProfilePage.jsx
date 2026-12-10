@@ -4,8 +4,10 @@ import {
   Lock, Mail, MapPin, Phone, ShieldCheck, UserRound, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { resolveAssetUrl } from '../services/api.js';
 import { changePassword, getProfile, updateProfile } from '../services/profileService.js';
 import { updateCoachProfile } from '../services/coachService.js';
+import { formatIstDate, getIstDateKey } from '../utils/ist.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^[+\d][\d\s\-().]{6,24}$/;
@@ -20,14 +22,7 @@ function getInitials(name) {
 }
 
 function formatCreatedDate(isoString) {
-  if (!isoString) return 'Not available';
-  const parsed = new Date(isoString);
-  if (Number.isNaN(parsed.getTime())) return 'Not available';
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(parsed);
+  return formatIstDate(isoString, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function validatePersonalForm(form) {
@@ -200,7 +195,7 @@ export default function ProfilePage() {
     );
   }, [coachForm, savedCoachForm]);
 
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayIso = useMemo(() => getIstDateKey(), []);
 
   async function handlePersonalSubmit(event) {
     event.preventDefault();
@@ -269,7 +264,7 @@ export default function ProfilePage() {
     try {
       await changePassword(passwordForm);
       setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      setPasswordFeedback({ type: 'success', message: 'Your password has been updated securely.' });
+      setPasswordFeedback({ type: 'success', message: 'Your password has been updated securely. Your current session remains active.' });
       setToast('Password updated.');
     } catch (err) {
       setPasswordFeedback({
@@ -344,8 +339,16 @@ export default function ProfilePage() {
       {/* Identity Overview Strip */}
       <section className="admin-panel profile-summary-banner" aria-label="Account Identity">
         <div className="profile-identity-card">
-          <span className={`renewal-initial coach-profile-avatar ${isCoach ? 'sand' : 'mint'}`}>
-            {getInitials(displayName)}
+          <span className={`renewal-initial coach-profile-avatar ${isCoach ? 'sand' : 'mint'}`} style={{ overflow: 'hidden' }}>
+            {profile?.avatarUrl || user?.avatarUrl ? (
+              <img
+                src={resolveAssetUrl(profile?.avatarUrl || user?.avatarUrl)}
+                alt={displayName}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            ) : (
+              getInitials(displayName)
+            )}
           </span>
           <div className="profile-identity-info">
             <div className="profile-name-row">

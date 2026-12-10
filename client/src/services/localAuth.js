@@ -11,7 +11,6 @@ export const LOCAL_STAFF = [
   {
     id: 'local-admin-1',
     email: 'admin@rxcricket.local',
-    password: 'AdminDemo123!',
     role: 'ADMIN',
     displayName: 'Academy Admin',
     phone: '+91 98450 00001',
@@ -23,7 +22,6 @@ export const LOCAL_STAFF = [
   {
     id: 'local-coach-1',
     email: 'coach@rxcricket.local',
-    password: 'CoachDemo123!',
     role: 'COACH',
     displayName: 'Arjun Mehta',
     coachId: 'coach-1',

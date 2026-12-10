@@ -299,6 +299,16 @@ export async function updateCoachStatus(coachId, newStatus) {
   return updated.find((c) => c.id === coachId);
 }
 
+export async function updateCoachPayRate(coachId, { compensationType, payRate }) {
+  const response = await api.patch(`/coaches/${coachId}/pay-rate`, {
+    compensationType,
+    payRate: Number(payRate),
+  });
+  const refreshed = await getCoaches();
+  window.dispatchEvent(new CustomEvent('academy:coaches-updated', { detail: refreshed }));
+  return response.data.coach;
+}
+
 export function resetCoaches() {
   sessionStorage.setItem(COACHES_STORAGE_KEY, JSON.stringify(DEFAULT_COACHES));
   window.dispatchEvent(new CustomEvent('academy:coaches-updated', { detail: DEFAULT_COACHES }));

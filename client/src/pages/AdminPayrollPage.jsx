@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Download, Wallet } from 'lucide-react';
 import api from '../services/api.js';
+import { formatIstDate, getIstMonthKey } from '../utils/ist.js';
 
 function downloadPayslip(st, month) {
   const lines = [
@@ -8,12 +9,14 @@ function downloadPayslip(st, month) {
     `Month: ${month}`,
     `Coach: ${st.coachName}`,
     `Compensation Type: ${st.type}`,
-    `Completed Sessions: ${st.completedSessions} (Substitute: ${st.substituteSessions})`,
-    `Rate / Base: INR ${st.rateAmount}`,
-    `Adjustments: INR ${st.adjustments}`,
-    `Total Payable: INR ${st.netAmount}`,
+    `Base / Session Rate: INR ${st.rateAmount}`,
+    `Regular Sessions: ${st.regularSessions ?? st.completedSessions} (INR ${st.regularEarnings ?? 0})`,
+    `Substitute Sessions: ${st.substituteSessions ?? 0} (INR ${st.substituteEarnings ?? 0})`,
+    `Gross Earnings: INR ${st.grossAmount}`,
+    `Additional Earnings / Adjustments: INR ${st.adjustments}`,
+    `Net Payable: INR ${st.netAmount}`,
     `Status: ${st.status}`,
-    st.paidAt ? `Paid At: ${new Date(st.paidAt).toLocaleString()}` : '',
+    st.paidAt ? `Paid At: ${formatIstDate(st.paidAt)}` : '',
   ].filter(Boolean).join('\n');
   const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -24,13 +27,8 @@ function downloadPayslip(st, month) {
   URL.revokeObjectURL(url);
 }
 
-function currentMonthValue() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-}
-
 export default function AdminPayrollPage() {
-  const [month, setMonth] = useState(currentMonthValue);
+  const [month, setMonth] = useState(() => getIstMonthKey());
   const [statements, setStatements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -126,11 +124,11 @@ export default function AdminPayrollPage() {
             <thead>
               <tr style={{ borderBottom: '2px solid #e5ede7', color: '#5d7465', fontSize: '0.875rem' }}>
                 <th style={{ padding: '12px 10px' }}>Coach</th>
-                <th style={{ padding: '12px 10px' }}>Type</th>
-                <th style={{ padding: '12px 10px' }}>Completed (Sub)</th>
-                <th style={{ padding: '12px 10px' }}>Rate / Base</th>
-                <th style={{ padding: '12px 10px' }}>Adjustments</th>
-                <th style={{ padding: '12px 10px' }}>Total Payable</th>
+                <th style={{ padding: '12px 10px' }}>Pay Model &amp; Rate</th>
+                <th style={{ padding: '12px 10px' }}>Regular / Sub Sessions</th>
+                <th style={{ padding: '12px 10px' }}>Gross Earnings</th>
+                <th style={{ padding: '12px 10px' }}>Addl / Deductions</th>
+                <th style={{ padding: '12px 10px' }}>Net Payable</th>
                 <th style={{ padding: '12px 10px' }}>Status</th>
                 <th style={{ padding: '12px 10px' }}>Action</th>
               </tr>
@@ -138,21 +136,30 @@ export default function AdminPayrollPage() {
             <tbody>
               {statements.map((st) => {
                 const isPaid = st.status === 'PAID';
-                const adjVal = st.isSaved ? st.adjustments : (adjustments[st.coachId] ?? 0);
-                const payable = st.isSaved ? st.netAmount : Math.max(0, st.grossAmount + Number(adjVal || 0));
+                const adjVal = isPaid ? st.adjustments : (adjustments[st.coachId] ?? st.adjustments ?? 0);
+                const payable = isPaid ? st.netAmount : Math.max(0, st.grossAmount + Number(adjVal || 0));
                 return (
                   <tr key={st.coachId} style={{ borderBottom: '1px solid #edf2ee' }}>
                     <td style={{ padding: '14px 10px' }}>
                       <strong>{st.coachName}</strong>
+                      {st.isDemo && <span className="session-tag next" style={{ marginLeft: 6, fontSize: '0.68rem' }}>DEMO</span>}
                       {st.email && <div style={{ fontSize: '0.8125rem', color: '#6b8273' }}>{st.email}</div>}
                     </td>
                     <td style={{ padding: '14px 10px' }}>
-                      {st.type === 'MONTHLY_SALARY' ? 'Monthly salary' : 'Per session'}
+                      <div>{st.type === 'MONTHLY_SALARY' ? 'Monthly salary' : 'Per session'}</div>
+                      <div style={{ fontSize: '0.8125rem', color: st.rateConfigured === false ? '#b45309' : '#5d7465' }}>
+                        {st.rateConfigured === false ? 'Rate not configured' : `₹${st.rateAmount.toLocaleString('en-IN')}`}
+                      </div>
                     </td>
                     <td style={{ padding: '14px 10px' }}>
-                      {st.completedSessions} {st.substituteSessions > 0 ? `(${st.substituteSessions} sub)` : ''}
+                      <div>{st.regularSessions ?? st.completedSessions} regular · {st.substituteSessions ?? 0} sub</div>
+                      {st.type === 'PER_SESSION' && (
+                        <div style={{ fontSize: '0.75rem', color: '#6b8273' }}>
+                          Reg: ₹{(st.regularEarnings ?? 0).toLocaleString('en-IN')} · Sub: ₹{(st.substituteEarnings ?? 0).toLocaleString('en-IN')}
+                        </div>
+                      )}
                     </td>
-                    <td style={{ padding: '14px 10px' }}>₹{st.rateAmount.toLocaleString('en-IN')}</td>
+                    <td style={{ padding: '14px 10px', fontWeight: 600 }}>₹{st.grossAmount.toLocaleString('en-IN')}</td>
                     <td style={{ padding: '14px 10px' }}>
                       {isPaid ? (
                         `₹${st.adjustments.toLocaleString('en-IN')}`
@@ -162,6 +169,7 @@ export default function AdminPayrollPage() {
                           value={adjustments[st.coachId] ?? st.adjustments}
                           onChange={(e) => setAdjustments((prev) => ({ ...prev, [st.coachId]: e.target.value }))}
                           style={{ width: 95, height: 36, padding: '0 8px', border: '1px solid #d4ded6', borderRadius: 6 }}
+                          title="Positive for bonus/additional earnings, negative for deduction"
                         />
                       )}
                     </td>
@@ -172,7 +180,7 @@ export default function AdminPayrollPage() {
                       </span>
                       {st.paidAt && (
                         <div style={{ fontSize: '0.75rem', color: '#6b8273', marginTop: 4 }}>
-                          {new Date(st.paidAt).toLocaleDateString()}
+                          {formatIstDate(st.paidAt)}
                         </div>
                       )}
                     </td>

@@ -106,7 +106,7 @@ export async function markNotificationRead(id) {
 
 export async function markAllNotificationsRead(role = 'ADMIN') {
   try {
-    await api.post('/notifications/read-all');
+    await api.patch('/notifications/read-all');
     window.dispatchEvent(new CustomEvent('academy:notifications-updated'));
     return;
   } catch {}

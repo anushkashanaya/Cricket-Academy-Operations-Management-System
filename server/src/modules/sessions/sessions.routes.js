@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../../middleware/require-auth.js';
 import { createNotification } from '../notifications/notifications.service.js';
+import { getIstDayBounds } from '../../utils/ist.js';
 
 const createSessionSchema = z.object({
   batchId: z.string().trim().min(1).optional(),
@@ -61,29 +62,64 @@ export function createSessionsRouter(prisma) {
   router.get('/', async (req, res, next) => {
     try {
       const where = {};
+      let currentCoachId = null;
       if (req.auth.role === 'COACH') {
         const coach = await prisma.coach.findUnique({ where: { userId: req.auth.sub }, select: { id: true } });
         if (!coach) return res.json({ sessions: [], coachId: null });
-        where.coachId = coach.id;
+        currentCoachId = coach.id;
+        where.OR = [{ coachId: coach.id }, { substituteCoachId: coach.id }];
       } else if (req.query.coachId) {
         where.coachId = String(req.query.coachId);
       }
 
-      if (req.query.status) {
+      if (req.query.upcoming === 'true') {
+        where.status = { in: ['SCHEDULED', 'RESCHEDULED'] };
+        where.scheduledEnd = { gt: new Date() };
+      } else if (req.query.status) {
         where.status = String(req.query.status).toUpperCase();
       }
 
-      const sessions = await prisma.session.findMany({
-        where,
-        include: {
-          batch: { select: { id: true, name: true, sport: { select: { name: true } } } },
-          coach: { select: { id: true, firstName: true, lastName: true } },
-          originalCoach: { select: { id: true, firstName: true, lastName: true } },
-          substituteCoach: { select: { id: true, firstName: true, lastName: true } },
+      const include = {
+        batch: {
+          select: {
+            id: true,
+            name: true,
+            sport: { select: { name: true } },
+            _count: { select: { players: true } },
+          },
         },
+        coach: { select: { id: true, firstName: true, lastName: true } },
+        originalCoach: { select: { id: true, firstName: true, lastName: true } },
+        substituteCoach: { select: { id: true, firstName: true, lastName: true } },
+        _count: { select: { attendance: true } },
+      };
+
+      if (prisma.sessionNote) {
+        include.notes = {
+          ...(currentCoachId ? { where: { coachId: currentCoachId } } : {}),
+          select: {
+            id: true,
+            coachId: true,
+            content: true,
+            updatedAt: true,
+            coach: { select: { firstName: true, lastName: true } },
+          },
+        };
+      }
+
+      const rawSessions = await prisma.session.findMany({
+        where,
+        include,
         orderBy: { scheduledStart: 'asc' },
         take: 250,
       });
+
+      const sessions = rawSessions.map((s) => ({
+        ...s,
+        myNote: currentCoachId
+          ? (s.notes?.find((n) => n.coachId === currentCoachId) ?? null)
+          : (s.notes?.[0] ?? null),
+      }));
 
       res.json({ sessions });
     } catch (err) {
@@ -262,11 +298,52 @@ export function createSessionsRouter(prisma) {
 
       if (req.auth.role === 'COACH') {
         const coach = await prisma.coach.findUnique({ where: { userId: req.auth.sub }, select: { id: true } });
-        if (!coach || existing.coachId !== coach.id) {
+        const isAssignedOrSubstitute = coach && (existing.coachId === coach.id || existing.substituteCoachId === coach.id);
+        if (!isAssignedOrSubstitute) {
           return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'You can only update your own assigned sessions.' } });
         }
         if (parsed.data.status !== 'COMPLETED') {
           return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Coaches can only mark assigned sessions as completed.' } });
+        }
+      }
+
+      if (parsed.data.status === 'COMPLETED') {
+        if (existing.status === 'COMPLETED') {
+          return res.status(409).json({ error: { code: 'ALREADY_COMPLETED', message: 'Session is already marked as completed.' } });
+        }
+        if (existing.status === 'CANCELLED') {
+          return res.status(400).json({ error: { code: 'SESSION_CANCELLED', message: 'Cannot complete a cancelled session.' } });
+        }
+        if (existing.status !== 'SCHEDULED') {
+          return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Only SCHEDULED sessions can be marked as completed.' } });
+        }
+        if (new Date(existing.scheduledStart) > new Date()) {
+          return res.status(400).json({ error: { code: 'FUTURE_SESSION', message: 'Cannot complete a session before its scheduled start time.' } });
+        }
+        const { startUtc, endUtc } = getIstDayBounds(new Date(existing.scheduledStart));
+        const checkIn = await prisma.coachAttendance.findFirst({
+          where: {
+            coachId: existing.coachId,
+            checkInAt: { gte: startUtc, lte: endUtc },
+          },
+          select: { id: true },
+        });
+        if (!checkIn) {
+          return res.status(400).json({ error: { code: 'CHECKIN_REQUIRED', message: 'Coach must check in before completing this session.' } });
+        }
+        if (prisma.batchPlayer && prisma.sessionAttendance) {
+          const batchPlayerCount = await prisma.batchPlayer.count({ where: { batchId: existing.batchId } });
+          if (batchPlayerCount > 0) {
+            const recordedCount = await prisma.sessionAttendance.count({ where: { sessionId: existing.id } });
+            if (recordedCount < batchPlayerCount) {
+              return res.status(400).json({
+                error: {
+                  code: 'PLAYER_ATTENDANCE_REQUIRED',
+                  message: 'Please record and submit player attendance for all batch players before completing this session.',
+                },
+              });
+            }
+          }
         }
       }
 
@@ -327,6 +404,238 @@ export function createSessionsRouter(prisma) {
       }
 
       res.json({ session });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Get enrolled batch players and existing attendance for a session
+  router.get('/:id/attendance', async (req, res, next) => {
+    try {
+      const session = await prisma.session.findUnique({
+        where: { id: req.params.id },
+        include: { batch: { select: { id: true, name: true } } },
+      });
+      if (!session) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
+      }
+      if (req.auth.role === 'COACH') {
+        const coach = await prisma.coach.findUnique({ where: { userId: req.auth.sub }, select: { id: true } });
+        const allowed = coach && (session.coachId === coach.id || session.substituteCoachId === coach.id);
+        if (!allowed) {
+          return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'You can only view attendance for your assigned sessions.' } });
+        }
+      }
+
+      const { startUtc, endUtc } = getIstDayBounds(new Date(session.scheduledStart));
+      const [batchPlayers, existingAttendance, coachCheckIn] = await Promise.all([
+        prisma.batchPlayer.findMany({
+          where: { batchId: session.batchId },
+          include: { player: { select: { id: true, firstName: true, lastName: true, status: true } } },
+          orderBy: { player: { firstName: 'asc' } },
+        }),
+        prisma.sessionAttendance.findMany({
+          where: { sessionId: session.id },
+        }),
+        session.coachId
+          ? prisma.coachAttendance.findFirst({
+              where: { coachId: session.coachId, checkInAt: { gte: startUtc, lte: endUtc } },
+              select: { id: true, checkInAt: true },
+            })
+          : Promise.resolve(null),
+      ]);
+
+      const attMap = new Map(existingAttendance.map((a) => [a.playerId, a]));
+      const players = batchPlayers
+        .filter((bp) => bp.player.status === 'ACTIVE')
+        .map((bp) => {
+          const rec = attMap.get(bp.playerId);
+          return {
+            playerId: bp.playerId,
+            firstName: bp.player.firstName,
+            lastName: bp.player.lastName,
+            status: rec?.status ?? 'PRESENT',
+            note: rec?.note ?? '',
+            recorded: Boolean(rec),
+          };
+        });
+
+      const attendanceSubmitted = players.length === 0 || existingAttendance.length >= players.length;
+      const hasStarted = new Date(session.scheduledStart) <= new Date();
+
+      res.json({
+        sessionId: session.id,
+        batchName: session.batch.name,
+        attendanceSubmitted,
+        coachCheckedIn: Boolean(coachCheckIn),
+        hasStarted,
+        sessionStatus: session.status,
+        players,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Submit or update player attendance for a session (prevents duplicates via composite PK upsert)
+  const submitAttendanceHandler = async (req, res, next) => {
+    try {
+      const schema = z.object({
+        records: z.array(
+          z.object({
+            playerId: z.string().trim().min(1),
+            status: z.enum(['PRESENT', 'ABSENT', 'EXCUSED', 'LATE']),
+            note: z.string().trim().max(500).optional(),
+          })
+        ),
+      });
+
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Provide valid player attendance records.' } });
+      }
+
+      const session = await prisma.session.findUnique({
+        where: { id: req.params.id },
+        select: { id: true, batchId: true, coachId: true, substituteCoachId: true, status: true },
+      });
+      if (!session) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
+      }
+      if (req.auth.role === 'COACH') {
+        const coach = await prisma.coach.findUnique({ where: { userId: req.auth.sub }, select: { id: true } });
+        const allowed = coach && (session.coachId === coach.id || session.substituteCoachId === coach.id);
+        if (!allowed) {
+          return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'You can only mark attendance for your assigned sessions.' } });
+        }
+      }
+      if (session.status === 'CANCELLED') {
+        return res.status(400).json({ error: { code: 'SESSION_CANCELLED', message: 'Cannot record attendance for a cancelled session.' } });
+      }
+
+      const batchPlayers = await prisma.batchPlayer.findMany({
+        where: { batchId: session.batchId },
+        select: { playerId: true },
+      });
+      const validPlayerIds = new Set(batchPlayers.map((bp) => bp.playerId));
+
+      // Deduplicate by playerId
+      const uniqueMap = new Map();
+      for (const r of parsed.data.records) {
+        if (validPlayerIds.size === 0 || validPlayerIds.has(r.playerId)) {
+          uniqueMap.set(r.playerId, r);
+        }
+      }
+      const deduped = Array.from(uniqueMap.values());
+
+      await prisma.$transaction(async (tx) => {
+        for (const r of deduped) {
+          await tx.sessionAttendance.upsert({
+            where: { sessionId_playerId: { sessionId: session.id, playerId: r.playerId } },
+            update: { status: r.status, note: r.note || null },
+            create: { sessionId: session.id, playerId: r.playerId, status: r.status, note: r.note || null },
+          });
+        }
+      });
+
+      const summary = {
+        total: deduped.length,
+        present: deduped.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length,
+        absent: deduped.filter((r) => r.status === 'ABSENT').length,
+        excused: deduped.filter((r) => r.status === 'EXCUSED').length,
+      };
+
+      res.json({ ok: true, summary });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  router.put('/:id/attendance', submitAttendanceHandler);
+  router.post('/:id/attendance', submitAttendanceHandler);
+
+  // Get coach notes for a session
+  router.get('/:id/notes', async (req, res, next) => {
+    try {
+      const session = await prisma.session.findUnique({
+        where: { id: req.params.id },
+        select: { id: true, coachId: true, substituteCoachId: true },
+      });
+      if (!session) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
+      }
+
+      if (req.auth.role === 'COACH') {
+        const coach = await prisma.coach.findUnique({ where: { userId: req.auth.sub }, select: { id: true } });
+        const allowed = coach && (session.coachId === coach.id || session.substituteCoachId === coach.id);
+        if (!allowed) {
+          return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'You can only view notes for your assigned sessions.' } });
+        }
+        const note = await prisma.sessionNote.findUnique({
+          where: { sessionId_coachId: { sessionId: session.id, coachId: coach.id } },
+        });
+        return res.json({ sessionId: session.id, note: note ?? null });
+      }
+
+      const notes = await prisma.sessionNote.findMany({
+        where: { sessionId: session.id },
+        include: { coach: { select: { id: true, firstName: true, lastName: true } } },
+        orderBy: { updatedAt: 'desc' },
+      });
+      return res.json({ sessionId: session.id, notes, note: notes[0] ?? null });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Save or update logged-in coach's notes for a session
+  router.put('/:id/notes', requireRole('COACH'), async (req, res, next) => {
+    try {
+      const notesSchema = z.object({
+        content: z
+          .string({ required_error: 'Session notes cannot be empty.' })
+          .trim()
+          .min(1, 'Session notes cannot be empty.')
+          .max(2000, 'Session notes must be 2000 characters or fewer.'),
+      });
+      const parsed = notesSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: { code: 'INVALID_INPUT', message: parsed.error.issues[0]?.message ?? 'Invalid session notes.' },
+        });
+      }
+
+      const coach = await prisma.coach.findUnique({ where: { userId: req.auth.sub }, select: { id: true } });
+      if (!coach) {
+        return res.status(404).json({ error: { code: 'COACH_NOT_FOUND', message: 'Coach profile not found.' } });
+      }
+
+      const session = await prisma.session.findUnique({
+        where: { id: req.params.id },
+        select: { id: true, coachId: true, substituteCoachId: true, status: true },
+      });
+      if (!session) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
+      }
+      const isOwner = session.coachId === coach.id || session.substituteCoachId === coach.id;
+      if (!isOwner) {
+        return res.status(403).json({
+          error: { code: 'FORBIDDEN', message: 'You can only add or edit notes for your own assigned sessions.' },
+        });
+      }
+      if (session.status === 'CANCELLED') {
+        return res.status(400).json({
+          error: { code: 'SESSION_CANCELLED', message: 'Cannot save notes for a cancelled session.' },
+        });
+      }
+
+      const note = await prisma.sessionNote.upsert({
+        where: { sessionId_coachId: { sessionId: session.id, coachId: coach.id } },
+        update: { content: parsed.data.content },
+        create: { sessionId: session.id, coachId: coach.id, content: parsed.data.content },
+      });
+
+      return res.json({ ok: true, note });
     } catch (err) {
       next(err);
     }

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../../middleware/require-auth.js';
 import { createNotification } from '../notifications/notifications.service.js';
+import { getIstMonthBounds } from '../../utils/ist.js';
 
 const generatePayrollSchema = z.object({
   coachId: z.string().trim().min(1),
@@ -15,20 +16,73 @@ const payPayrollSchema = z.object({
   reference: z.string().trim().max(150).optional(),
 });
 
-function getMonthBounds(monthStr) {
-  const now = new Date();
-  const target = monthStr && /^\d{4}-\d{2}$/.test(monthStr)
-    ? monthStr
-    : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const [year, month] = target.split('-').map(Number);
-  const periodStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0));
-  const periodEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
-  const periodEndDate = new Date(Date.UTC(year, month, 0, 0, 0, 0, 0));
-  return { month: target, periodStart, periodEnd, periodEndDate };
+export async function calculateCoachPayrollData(prisma, coach, bounds) {
+  const { istStartUtc, istEndUtc } = bounds;
+
+  // Prefer coach.payRate if configured; otherwise fall back to CompensationRate
+  let type = coach.compensationType ?? 'PER_SESSION';
+  let rateAmount = coach.payRate !== null && coach.payRate !== undefined ? Number(coach.payRate) : null;
+  let rateConfigured = rateAmount !== null && !Number.isNaN(rateAmount);
+
+  if (!rateConfigured) {
+    const rate = await prisma.compensationRate.findFirst({
+      where: {
+        coachId: coach.id,
+        effectiveFrom: { lte: istEndUtc },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: istStartUtc } }],
+      },
+      orderBy: { effectiveFrom: 'desc' },
+    });
+    if (rate) {
+      type = rate.type;
+      rateAmount = Number(rate.amount);
+      rateConfigured = true;
+    } else {
+      rateAmount = 0;
+    }
+  }
+
+  // Completed sessions conducted by this coach (including as substitute)
+  const completedSessionsList = await prisma.session.findMany({
+    where: {
+      coachId: coach.id,
+      status: 'COMPLETED',
+      scheduledStart: { gte: istStartUtc, lte: istEndUtc },
+    },
+    select: { id: true, substituteCoachId: true, scheduledStart: true },
+  });
+
+  // Deduplicate by session id to prevent duplicate payroll credits
+  const uniqueSessions = Array.from(new Map(completedSessionsList.map((s) => [s.id, s])).values());
+  const completedSessions = uniqueSessions.length;
+  const substituteSessions = uniqueSessions.filter((s) => s.substituteCoachId === coach.id).length;
+  const regularSessions = completedSessions - substituteSessions;
+
+  const baseSalary = !rateConfigured || type !== 'MONTHLY_SALARY' ? 0 : rateAmount;
+  const regularEarnings = !rateConfigured || type === 'MONTHLY_SALARY' ? 0 : regularSessions * rateAmount;
+  const substituteEarnings = !rateConfigured || type === 'MONTHLY_SALARY' ? 0 : substituteSessions * rateAmount;
+  const grossAmount = !rateConfigured
+    ? 0
+    : type === 'MONTHLY_SALARY'
+      ? rateAmount
+      : regularEarnings + substituteEarnings;
+
+  return {
+    type,
+    rateAmount,
+    rateConfigured,
+    completedSessions,
+    regularSessions,
+    substituteSessions,
+    baseSalary,
+    regularEarnings,
+    substituteEarnings,
+    grossAmount,
+  };
 }
 
 async function buildCoachStatementPreview(prisma, coach, bounds) {
-  const { periodStart, periodEnd, periodEndDate } = bounds;
+  const { periodStart, periodEndDate } = bounds;
 
   // Check if a historical payroll statement already exists for this period
   const existing = await prisma.payroll.findFirst({
@@ -45,70 +99,101 @@ async function buildCoachStatementPreview(prisma, coach, bounds) {
 
   if (existing) {
     const snap = typeof existing.snapshot === 'object' && existing.snapshot !== null ? existing.snapshot : {};
+    const isDemo = Boolean(snap.note && String(snap.note).includes('[DEMO]'));
+
+    // Locked PAID statements are returned verbatim without recalculation
+    if (existing.status === 'PAID') {
+      const rateAmount = Number(snap.rateAmount ?? 0);
+      const completedSessions = Number(snap.completedSessions ?? 0);
+      const regularSessions = Number(snap.regularSessions ?? Math.max(0, completedSessions - Number(snap.substituteSessions ?? 0)));
+      const substituteSessions = Number(snap.substituteSessions ?? 0);
+      const adjustments = Number(existing.adjustments);
+      const grossAmount = Number(existing.grossAmount);
+      const baseSalary = existing.type === 'MONTHLY_SALARY' ? grossAmount : 0;
+      const regularEarnings = Number(snap.regularEarnings ?? (existing.type === 'PER_SESSION' ? regularSessions * rateAmount : 0));
+      const substituteEarnings = Number(snap.substituteEarnings ?? (existing.type === 'PER_SESSION' ? substituteSessions * rateAmount : 0));
+
+      return {
+        id: existing.id,
+        coachId: coach.id,
+        coachName: `${coach.firstName} ${coach.lastName}`,
+        email: coach.user?.email ?? null,
+        type: existing.type,
+        rateAmount,
+        rateConfigured: snap.rateConfigured ?? (rateAmount > 0),
+        completedSessions,
+        regularSessions,
+        substituteSessions,
+        baseSalary,
+        regularEarnings,
+        substituteEarnings,
+        additionalEarnings: Math.max(0, adjustments),
+        deductions: Math.max(0, -adjustments),
+        grossAmount,
+        adjustments,
+        netAmount: Number(existing.netAmount),
+        status: existing.status,
+        paidAt: existing.paidAt,
+        paidById: existing.paidById,
+        payments: existing.payments,
+        isSaved: true,
+        isDemo,
+      };
+    }
+
+    // For non-PAID statements (DRAFT, UNDER_REVIEW, APPROVED), compute live breakdown
+    const calc = await calculateCoachPayrollData(prisma, coach, bounds);
+    const adjustments = Number(existing.adjustments);
+    const netAmount = Math.max(0, calc.grossAmount + adjustments);
     return {
       id: existing.id,
       coachId: coach.id,
       coachName: `${coach.firstName} ${coach.lastName}`,
       email: coach.user?.email ?? null,
-      type: existing.type,
-      rateAmount: Number(snap.rateAmount ?? 0),
-      completedSessions: Number(snap.completedSessions ?? 0),
-      regularSessions: Number(snap.regularSessions ?? 0),
-      substituteSessions: Number(snap.substituteSessions ?? 0),
-      baseSalary: existing.type === 'MONTHLY_SALARY' ? Number(existing.grossAmount) : 0,
-      grossAmount: Number(existing.grossAmount),
-      adjustments: Number(existing.adjustments),
-      netAmount: Number(existing.netAmount),
+      type: calc.type,
+      rateAmount: calc.rateAmount,
+      rateConfigured: calc.rateConfigured,
+      completedSessions: calc.completedSessions,
+      regularSessions: calc.regularSessions,
+      substituteSessions: calc.substituteSessions,
+      baseSalary: calc.baseSalary,
+      regularEarnings: calc.regularEarnings,
+      substituteEarnings: calc.substituteEarnings,
+      additionalEarnings: Math.max(0, adjustments),
+      deductions: Math.max(0, -adjustments),
+      grossAmount: calc.grossAmount,
+      adjustments,
+      netAmount,
       status: existing.status,
       paidAt: existing.paidAt,
       paidById: existing.paidById,
       payments: existing.payments,
       isSaved: true,
+      isDemo,
     };
   }
 
-  // Find applicable compensation rate for the period
-  const rate = await prisma.compensationRate.findFirst({
-    where: {
-      coachId: coach.id,
-      effectiveFrom: { lte: periodEnd },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: periodStart } }],
-    },
-    orderBy: { effectiveFrom: 'desc' },
-  });
-
-  // Completed sessions conducted by this coach (including as substitute)
-  const completedSessionsList = await prisma.session.findMany({
-    where: {
-      coachId: coach.id,
-      status: 'COMPLETED',
-      scheduledStart: { gte: periodStart, lte: periodEnd },
-    },
-    select: { id: true, substituteCoachId: true, scheduledStart: true },
-  });
-
-  const completedSessions = completedSessionsList.length;
-  const substituteSessions = completedSessionsList.filter((s) => s.substituteCoachId === coach.id).length;
-  const regularSessions = completedSessions - substituteSessions;
-
-  const type = rate?.type ?? 'PER_SESSION';
-  const rateAmount = Number(rate?.amount ?? 0);
-  const grossAmount = type === 'MONTHLY_SALARY' ? rateAmount : completedSessions * rateAmount;
+  const calc = await calculateCoachPayrollData(prisma, coach, bounds);
 
   return {
     id: null,
     coachId: coach.id,
     coachName: `${coach.firstName} ${coach.lastName}`,
     email: coach.user?.email ?? null,
-    type,
-    rateAmount,
-    completedSessions,
-    regularSessions,
-    substituteSessions,
-    baseSalary: type === 'MONTHLY_SALARY' ? rateAmount : 0,
-    grossAmount,
+    type: calc.type,
+    rateAmount: calc.rateAmount,
+    rateConfigured: calc.rateConfigured,
+    completedSessions: calc.completedSessions,
+    regularSessions: calc.regularSessions,
+    substituteSessions: calc.substituteSessions,
+    baseSalary: calc.baseSalary,
+    regularEarnings: calc.regularEarnings,
+    substituteEarnings: calc.substituteEarnings,
+    additionalEarnings: 0,
+    deductions: 0,
+    grossAmount: calc.grossAmount,
     adjustments: 0,
-    netAmount: grossAmount,
+    netAmount: calc.grossAmount,
     status: 'PREVIEW',
     paidAt: null,
     paidById: null,
@@ -135,7 +220,7 @@ export function createPayrollRouter(prisma) {
         return res.status(404).json({ error: { code: 'COACH_NOT_FOUND', message: 'Coach profile not found.' } });
       }
 
-      const bounds = getMonthBounds(req.query.month ? String(req.query.month) : undefined);
+      const bounds = getIstMonthBounds(req.query.month ? String(req.query.month) : undefined);
       const currentStatement = await buildCoachStatementPreview(prisma, coach, bounds);
 
       const previousStatements = await prisma.payroll.findMany({
@@ -153,19 +238,32 @@ export function createPayrollRouter(prisma) {
         currentStatement,
         previousStatements: previousStatements.map((p) => {
           const snap = typeof p.snapshot === 'object' && p.snapshot !== null ? p.snapshot : {};
+          const rateAmount = Number(snap.rateAmount ?? 0);
+          const completedSessions = Number(snap.completedSessions ?? 0);
+          const substituteSessions = Number(snap.substituteSessions ?? 0);
+          const regularSessions = Number(snap.regularSessions ?? Math.max(0, completedSessions - substituteSessions));
+          const adjustments = Number(p.adjustments);
+          const grossAmount = Number(p.grossAmount);
           return {
             id: p.id,
             periodStart: p.periodStart,
             periodEnd: p.periodEnd,
             type: p.type,
-            rateAmount: Number(snap.rateAmount ?? 0),
-            completedSessions: Number(snap.completedSessions ?? 0),
-            substituteSessions: Number(snap.substituteSessions ?? 0),
-            grossAmount: Number(p.grossAmount),
-            adjustments: Number(p.adjustments),
+            rateAmount,
+            completedSessions,
+            regularSessions,
+            substituteSessions,
+            baseSalary: p.type === 'MONTHLY_SALARY' ? grossAmount : 0,
+            regularEarnings: Number(snap.regularEarnings ?? (p.type === 'PER_SESSION' ? regularSessions * rateAmount : 0)),
+            substituteEarnings: Number(snap.substituteEarnings ?? (p.type === 'PER_SESSION' ? substituteSessions * rateAmount : 0)),
+            additionalEarnings: Math.max(0, adjustments),
+            deductions: Math.max(0, -adjustments),
+            grossAmount,
+            adjustments,
             netAmount: Number(p.netAmount),
             status: p.status,
             paidAt: p.paidAt,
+            isDemo: Boolean(snap.note && String(snap.note).includes('[DEMO]')),
           };
         }),
       });
@@ -180,7 +278,7 @@ export function createPayrollRouter(prisma) {
 
   router.get('/', requireRole('ADMIN'), async (req, res, next) => {
     try {
-      const bounds = getMonthBounds(req.query.month ? String(req.query.month) : undefined);
+      const bounds = getIstMonthBounds(req.query.month ? String(req.query.month) : undefined);
       const coaches = await prisma.coach.findMany({
         where: { status: 'ACTIVE' },
         include: { user: { select: { email: true } } },
@@ -205,7 +303,7 @@ export function createPayrollRouter(prisma) {
       }
 
       const { coachId, month, adjustments, note } = parsed.data;
-      const bounds = getMonthBounds(month);
+      const bounds = getIstMonthBounds(month);
 
       const coach = await prisma.coach.findUnique({
         where: { id: coachId },
@@ -215,28 +313,43 @@ export function createPayrollRouter(prisma) {
         return res.status(404).json({ error: { code: 'COACH_NOT_FOUND', message: 'Coach not found.' } });
       }
 
-      const preview = await buildCoachStatementPreview(prisma, coach, bounds);
-      if (preview.isSaved && preview.status === 'PAID') {
+      const existing = await prisma.payroll.findFirst({
+        where: {
+          coachId: coach.id,
+          periodStart: bounds.periodStart,
+          periodEnd: bounds.periodEndDate,
+          status: { not: 'VOID' },
+        },
+      });
+      if (existing && existing.status === 'PAID') {
         return res.status(409).json({ error: { code: 'ALREADY_PAID', message: 'This payroll statement is already paid and locked.' } });
       }
 
-      const netAmount = Math.max(0, preview.grossAmount + adjustments);
+      // Always recalculate live grossAmount before approval
+      const calc = await calculateCoachPayrollData(prisma, coach, bounds);
+      const netAmount = Math.max(0, calc.grossAmount + adjustments);
 
       const payroll = await prisma.$transaction(async (tx) => {
-        if (preview.isSaved && preview.id) {
+        if (existing) {
           return tx.payroll.update({
-            where: { id: preview.id },
+            where: { id: existing.id },
             data: {
+              type: calc.type,
+              grossAmount: calc.grossAmount,
               adjustments,
               netAmount,
               status: 'APPROVED',
               approvedById: req.auth.sub,
               approvedAt: new Date(),
               snapshot: {
-                rateAmount: preview.rateAmount,
-                completedSessions: preview.completedSessions,
-                regularSessions: preview.regularSessions,
-                substituteSessions: preview.substituteSessions,
+                rateAmount: calc.rateAmount,
+                rateConfigured: calc.rateConfigured,
+                completedSessions: calc.completedSessions,
+                regularSessions: calc.regularSessions,
+                substituteSessions: calc.substituteSessions,
+                baseSalary: calc.baseSalary,
+                regularEarnings: calc.regularEarnings,
+                substituteEarnings: calc.substituteEarnings,
                 note: note || null,
               },
             },
@@ -246,20 +359,24 @@ export function createPayrollRouter(prisma) {
         return tx.payroll.create({
           data: {
             coachId: coach.id,
-            type: preview.type,
+            type: calc.type,
             periodStart: bounds.periodStart,
             periodEnd: bounds.periodEndDate,
-            grossAmount: preview.grossAmount,
+            grossAmount: calc.grossAmount,
             adjustments,
             netAmount,
             status: 'APPROVED',
             approvedById: req.auth.sub,
             approvedAt: new Date(),
             snapshot: {
-              rateAmount: preview.rateAmount,
-              completedSessions: preview.completedSessions,
-              regularSessions: preview.regularSessions,
-              substituteSessions: preview.substituteSessions,
+              rateAmount: calc.rateAmount,
+              rateConfigured: calc.rateConfigured,
+              completedSessions: calc.completedSessions,
+              regularSessions: calc.regularSessions,
+              substituteSessions: calc.substituteSessions,
+              baseSalary: calc.baseSalary,
+              regularEarnings: calc.regularEarnings,
+              substituteEarnings: calc.substituteEarnings,
               note: note || null,
             },
           },

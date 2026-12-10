@@ -16,4 +16,11 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+export function resolveAssetUrl(pathOrUrl) {
+  if (!pathOrUrl) return '';
+  if (/^https?:\/\//i.test(pathOrUrl) || pathOrUrl.startsWith('data:')) return pathOrUrl;
+  const origin = String(api.defaults.baseURL || '').replace(/\/api\/?$/, '');
+  return `${origin}${pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`}`;
+}
+
 export default api;

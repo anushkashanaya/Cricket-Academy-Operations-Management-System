@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CalendarDays, Check, Clock3, UserCheck } from 'lucide-react';
 import api from '../services/api.js';
+import { formatIstDate, formatIstTime, getIstDateKey } from '../utils/ist.js';
 
 export default function CoachOverviewPage() {
   const [sessions, setSessions] = useState([]);
@@ -12,12 +13,12 @@ export default function CoachOverviewPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  async function loadAll() {
+  const loadAll = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const [sessRes, attRes, leaveRes] = await Promise.all([
-        api.get('/sessions'),
+        api.get('/sessions', { params: { upcoming: 'true' } }),
         api.get('/attendance'),
         api.get('/leave/my'),
       ]);
@@ -29,14 +30,17 @@ export default function CoachOverviewPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     loadAll();
-  }, []);
+    const onFocus = () => loadAll();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [loadAll]);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const todayRecord = attendanceRecords.find((r) => r.checkInAt && new Date(r.checkInAt).toISOString().slice(0, 10) === todayStr);
+  const todayStr = getIstDateKey();
+  const todayRecord = attendanceRecords.find((r) => r.checkInAt && getIstDateKey(r.checkInAt) === todayStr);
   const isCheckedIn = Boolean(todayRecord && !todayRecord.checkOutAt);
 
   async function handleCheckIn() {
@@ -67,7 +71,17 @@ export default function CoachOverviewPage() {
     }
   }
 
-  const upcomingSessions = sessions.filter((s) => s.status === 'SCHEDULED' || s.status === 'RESCHEDULED');
+  const upcomingSessions = useMemo(() => {
+    const now = new Date();
+    return sessions
+      .filter(
+        (s) =>
+          ['SCHEDULED', 'RESCHEDULED'].includes(s.status) &&
+          new Date(s.scheduledEnd) > now
+      )
+      .sort((a, b) => new Date(a.scheduledStart) - new Date(b.scheduledStart));
+  }, [sessions]);
+
   const nextSession = upcomingSessions[0] ?? null;
   const substituteDuties = upcomingSessions.filter((s) => Boolean(s.substituteCoachId));
   const pendingLeaves = leaveRequests.filter((l) => l.status === 'PENDING').length;
@@ -78,7 +92,7 @@ export default function CoachOverviewPage() {
         <div>
           <span className="page-eyebrow">RX CRICKET ACADEMY · COACH</span>
           <h1>Ready for the day, Coach.</h1>
-          <p>Your next session, daily check-in, and substitute duties from MySQL.</p>
+          <p>Your next upcoming session, daily check-in, and substitute duties (IST).</p>
         </div>
       </div>
 
@@ -96,13 +110,30 @@ export default function CoachOverviewPage() {
         <>
           <div className="coach-hero">
             <div className="hero-copy">
-              <span className="hero-kicker"><span /> NEXT SESSION</span>
-              <h2>{nextSession ? nextSession.batch?.name : 'No upcoming sessions scheduled'}</h2>
-              <p>
-                {nextSession
-                  ? `${new Date(nextSession.scheduledStart).toLocaleString()} · ${nextSession.substituteCoachId ? 'Substitute Duty' : 'Regular Batch'}`
-                  : 'Check your full schedule for completed or future sessions.'}
-              </p>
+              <span className="hero-kicker"><span /> NEXT UPCOMING SESSION</span>
+              <h2>{nextSession ? nextSession.batch?.name : 'No upcoming sessions'}</h2>
+              {nextSession ? (
+                <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+                  <p style={{ margin: 0 }}>
+                    {formatIstDate(nextSession.scheduledStart, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+                    {' · '}
+                    {formatIstTime(nextSession.scheduledStart)} – {formatIstTime(nextSession.scheduledEnd)} IST
+                  </p>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.85rem' }}>
+                    <span className="session-tag done">{nextSession.status}</span>
+                    <span className="session-tag live">
+                      {nextSession.substituteCoachId
+                        ? `Substitute${nextSession.originalCoach ? ` (for ${nextSession.originalCoach.firstName} ${nextSession.originalCoach.lastName})` : ''}`
+                        : 'Assigned Coach'}
+                    </span>
+                    {nextSession.batch?.sport?.name && (
+                      <span style={{ opacity: 0.9 }}>{nextSession.batch.sport.name} Ground</span>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <p>No upcoming sessions scheduled for your account.</p>
+              )}
               <Link to="/coach/schedule" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 16, color: '#fff', textDecoration: 'none', fontWeight: 600 }}>
                 Open My Schedule <ArrowRight size={15} />
               </Link>
@@ -131,7 +162,7 @@ export default function CoachOverviewPage() {
               <span>
                 <small>Today&apos;s attendance</small>
                 <strong>{isCheckedIn ? 'In' : todayRecord?.checkOutAt ? 'Done' : 'Out'}</strong>
-                <em>{todayRecord?.checkInAt ? new Date(todayRecord.checkInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Not checked in'}</em>
+                <em>{todayRecord?.checkInAt ? `${formatIstTime(todayRecord.checkInAt)} IST` : 'Not checked in'}</em>
               </span>
             </article>
           </section>
@@ -141,7 +172,7 @@ export default function CoachOverviewPage() {
               <div className="panel-title-row" style={{ padding: '0 0 14px' }}>
                 <div>
                   <h2>Substitute duties</h2>
-                  <p>Sessions assigned to you as a substitute coach</p>
+                  <p>Upcoming sessions assigned to you as a substitute coach</p>
                 </div>
                 <Link to="/coach/schedule">Schedule <ArrowRight size={14} /></Link>
               </div>
@@ -153,7 +184,9 @@ export default function CoachOverviewPage() {
                     <div key={s.id} style={{ border: '1px solid #e5ede7', borderRadius: 8, padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <div>
                         <strong>{s.batch?.name}</strong>
-                        <div style={{ fontSize: '0.8125rem', color: '#5d7465' }}>{new Date(s.scheduledStart).toLocaleString()}</div>
+                        <div style={{ fontSize: '0.8125rem', color: '#5d7465' }}>
+                          {formatIstDate(s.scheduledStart)} · {formatIstTime(s.scheduledStart)} – {formatIstTime(s.scheduledEnd)} IST
+                        </div>
                       </div>
                       <span className="session-tag live"><UserCheck size={13} style={{ display: 'inline', marginRight: 4 }} />Substitute</span>
                     </div>
@@ -166,7 +199,7 @@ export default function CoachOverviewPage() {
               <div className="panel-title-row" style={{ padding: '0 0 12px' }}>
                 <div>
                   <h2>Attendance</h2>
-                  <p>Daily academy check-in</p>
+                  <p>Daily academy check-in (IST)</p>
                 </div>
               </div>
               {!todayRecord ? (
@@ -179,7 +212,7 @@ export default function CoachOverviewPage() {
                 </button>
               ) : (
                 <div className="session-tag done" style={{ textAlign: 'center', padding: 12 }}>
-                  Completed today ({new Date(todayRecord.checkInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – {new Date(todayRecord.checkOutAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
+                  Completed today ({formatIstTime(todayRecord.checkInAt)} – {formatIstTime(todayRecord.checkOutAt)} IST)
                 </div>
               )}
             </section>
