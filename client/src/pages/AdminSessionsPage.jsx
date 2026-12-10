@@ -150,6 +150,7 @@ export default function AdminSessionsPage() {
 
   // Edit / reschedule modal state
   const [editingSession, setEditingSession] = useState(null);
+  const [editError, setEditError] = useState('');
   const [editForm, setEditForm] = useState({
     coachId: '',
     date: '',
@@ -259,6 +260,7 @@ export default function AdminSessionsPage() {
         hour12: false,
       }).format(d);
     setEditingSession(session);
+    setEditError('');
     setEditForm({
       coachId: session.coachId || '',
       date: startKey,
@@ -272,6 +274,7 @@ export default function AdminSessionsPage() {
     e.preventDefault();
     if (!editingSession) return;
     setError('');
+    setEditError('');
     setNotice('');
     try {
       await api.patch(`/sessions/${editingSession.id}`, {
@@ -284,7 +287,7 @@ export default function AdminSessionsPage() {
       setEditingSession(null);
       await loadAll();
     } catch (err) {
-      setError(err.response?.data?.error?.message ?? 'Failed to update session.');
+      setEditError(err.response?.data?.error?.message ?? 'Failed to update session.');
     }
   }
 
@@ -759,7 +762,10 @@ export default function AdminSessionsPage() {
                               title={`${s.batch?.name} · ${s.coach ? `${s.coach.firstName} ${s.coach.lastName}` : 'Unassigned'} (${s.status})`}
                             >
                               <strong>{formatIstTime(s.scheduledStart)}</strong> {s.batch?.name}
-                              <div style={{ fontSize: '0.65rem', opacity: 0.85 }}>{s.coach ? `${s.coach.firstName} ${s.coach.lastName}` : 'Unassigned'}</div>
+                              <div style={{ fontSize: '0.65rem', opacity: 0.85 }}>
+                                {s.coach ? `${s.coach.firstName} ${s.coach.lastName}` : 'Unassigned'}
+                                {s.substituteCoach ? ' (Sub)' : ''}
+                              </div>
                             </div>
                           );
                         })}
@@ -856,6 +862,12 @@ export default function AdminSessionsPage() {
               <button type="button" className="modal-close-btn" onClick={() => setEditingSession(null)}>×</button>
             </div>
             <form onSubmit={handleEditSave} className="modal-form">
+              {editError && <div className="login-error" role="alert" style={{ marginBottom: 8 }}>{editError}</div>}
+              {editingSession.substituteCoach && (
+                <div style={{ fontSize: '0.8rem', padding: '8px 10px', borderRadius: 6, background: '#f4faf6', border: '1px solid #d5e6da', color: '#274c35' }}>
+                  Substitute assigned{editingSession.originalCoach ? ` (covering for ${editingSession.originalCoach.firstName} ${editingSession.originalCoach.lastName})` : ''}. Changing the coach clears the substitute assignment.
+                </div>
+              )}
               <div className="form-group">
                 <label>Coach</label>
                 <select value={editForm.coachId} onChange={(e) => setEditForm((p) => ({ ...p, coachId: e.target.value }))}>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, Check, UserCheck, Users, AlertTriangle, X } from 'lucide-react';
+import { CalendarDays, Check, RefreshCw, UserCheck, Users, AlertTriangle, X } from 'lucide-react';
 import api from '../services/api.js';
 import { formatIstDate, formatIstDateTime, formatIstTime } from '../utils/ist.js';
 
@@ -29,6 +29,7 @@ export default function AdminAttendanceLeavePage() {
   const [selectedLeave, setSelectedLeave] = useState(null);
   const [affectedSessions, setAffectedSessions] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState('');
+  const [requiresApproval, setRequiresApproval] = useState(false);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [finderError, setFinderError] = useState('');
   const [showReassignFor, setShowReassignFor] = useState({});
@@ -89,43 +90,90 @@ export default function AdminAttendanceLeavePage() {
     }
   }
 
-  async function openSubstituteFinder(leaveId) {
+  async function openSubstituteFinder(leaveId, { preserveFinderError = false } = {}) {
     setLoadingSessions(true);
-    setFinderError('');
+    if (!preserveFinderError) setFinderError('');
     setError('');
     try {
       const { data } = await api.get(`/leave/${leaveId}/affected-sessions`);
       setSelectedLeave(data.leave);
+      setRequiresApproval(Boolean(data.requiresApproval));
       const list = data.sessions ?? [];
       setAffectedSessions(list);
       setSelectedSessionId((prev) => {
         if (prev && list.some((s) => s.id === prev)) return prev;
-        const firstNeeding = list.find((s) => !s.substituteCoach);
+        const firstNeeding = list.find((s) => s.needsSubstitute ?? !s.substituteCoach);
         return firstNeeding?.id || list[0]?.id || '';
       });
     } catch (err) {
-      setFinderError(err.response?.data?.error?.message ?? 'Could not load affected sessions.');
+      const msg = err.response?.data?.error?.message ?? 'Could not load affected sessions.';
+      setFinderError(msg);
+      if (!selectedLeave || selectedLeave.id !== leaveId) {
+        setError(msg);
+      }
     } finally {
       setLoadingSessions(false);
     }
   }
 
-  async function handleAssignSubstitute(sessionId, substituteCoachId) {
+  useEffect(() => {
+    if (!selectedLeave?.id) return undefined;
+    const onFocus = () => {
+      if (!assigningId) {
+        openSubstituteFinder(selectedLeave.id, { preserveFinderError: true });
+        loadRequests();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [selectedLeave?.id, assigningId]);
+
+  async function handleAssignSubstitute(sessionId, substituteCoachId, expectedSubstituteCoachId = null) {
     if (!substituteCoachId) return;
     setAssigningId(sessionId);
     setFinderError('');
     setError('');
     setNotice('');
     try {
-      await api.post(`/leave/sessions/${sessionId}/assign-substitute`, { substituteCoachId });
+      await api.post(`/leave/sessions/${sessionId}/assign-substitute`, {
+        substituteCoachId,
+        expectedSubstituteCoachId,
+      });
       setNotice('Substitute coach assigned, schedules updated, and coaches notified.');
       setShowReassignFor((prev) => ({ ...prev, [sessionId]: false }));
+      setManualChoice((prev) => ({ ...prev, [sessionId]: '' }));
       if (selectedLeave) {
         await openSubstituteFinder(selectedLeave.id);
       }
       await loadRequests();
     } catch (err) {
-      setFinderError(err.response?.data?.error?.message ?? 'Failed to assign substitute.');
+      const msg = err.response?.data?.error?.message ?? 'Failed to assign substitute.';
+      setFinderError(msg);
+      if (err.response?.status === 409 && selectedLeave) {
+        await openSubstituteFinder(selectedLeave.id, { preserveFinderError: true });
+        await loadRequests();
+      }
+    } finally {
+      setAssigningId('');
+    }
+  }
+
+  async function handleCancelAssignment(sessionId) {
+    setAssigningId(sessionId);
+    setFinderError('');
+    setError('');
+    setNotice('');
+    try {
+      await api.delete(`/leave/sessions/${sessionId}/assign-substitute`);
+      setNotice('Substitute assignment cancelled and original coach restored.');
+      setShowReassignFor((prev) => ({ ...prev, [sessionId]: false }));
+      setManualChoice((prev) => ({ ...prev, [sessionId]: '' }));
+      if (selectedLeave) {
+        await openSubstituteFinder(selectedLeave.id);
+      }
+      await loadRequests();
+    } catch (err) {
+      setFinderError(err.response?.data?.error?.message ?? 'Failed to cancel substitute assignment.');
     } finally {
       setAssigningId('');
     }
@@ -350,9 +398,21 @@ export default function AdminAttendanceLeavePage() {
                 {formatIstDate(selectedLeave.startsAt)} – {formatIstDate(selectedLeave.endsAt)} · Eligible coaches ranked least busy first
               </p>
             </div>
-            <button type="button" onClick={() => setSelectedLeave(null)} style={{ border: 0, background: 'transparent' }} aria-label="Close">
-              <X size={20} />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="admin-action-secondary"
+                style={{ height: 34, padding: '0 10px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                disabled={loadingSessions}
+                onClick={() => openSubstituteFinder(selectedLeave.id)}
+                title="Refresh coach availability and recommendations"
+              >
+                <RefreshCw size={14} /> Refresh
+              </button>
+              <button type="button" onClick={() => setSelectedLeave(null)} style={{ border: 0, background: 'transparent' }} aria-label="Close">
+                <X size={20} />
+              </button>
+            </div>
           </div>
 
           <div style={{ background: '#f4faf6', border: '1px solid #d5e6da', borderRadius: 8, padding: '12px 14px', marginBottom: 16, fontSize: '0.84rem', color: '#274c35' }}>
@@ -368,6 +428,10 @@ export default function AdminAttendanceLeavePage() {
 
           {loadingSessions ? (
             <p style={{ color: '#6b8273' }}>Finding eligible substitutes…</p>
+          ) : requiresApproval ? (
+            <div style={{ padding: '16px 0', color: '#a82e22' }}>
+              This leave request must be approved before substitutes can be assigned.
+            </div>
           ) : affectedSessions.length === 0 ? (
             <div style={{ padding: '16px 0', color: '#6b8273' }}>No scheduled sessions fall within this leave period.</div>
           ) : (
@@ -380,6 +444,7 @@ export default function AdminAttendanceLeavePage() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
                   {affectedSessions.map((sess) => {
                     const isSelected = sess.id === selectedSessionId;
+                    const hasValidSub = Boolean(sess.substituteCoach && sess.coachId !== selectedLeave.coachId && !sess.substituteOnLeave);
                     return (
                       <button
                         key={sess.id}
@@ -395,8 +460,8 @@ export default function AdminAttendanceLeavePage() {
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                          <strong>{sess.batch.name}</strong>
-                          {sess.substituteCoach ? (
+                          <strong>{sess.batch?.name}</strong>
+                          {hasValidSub ? (
                             <span className="session-tag done">Assigned</span>
                           ) : (
                             <span className="session-tag live">Needs Sub</span>
@@ -415,13 +480,14 @@ export default function AdminAttendanceLeavePage() {
               {affectedSessions
                 .filter((s) => s.id === selectedSessionId)
                 .map((sess) => {
-                  const isAssigned = Boolean(sess.substituteCoach);
+                  const isAssigned = Boolean(sess.substituteCoach && sess.coachId !== selectedLeave.coachId && !sess.substituteOnLeave);
+                  const subNeedsReplacement = Boolean(sess.substituteOnLeave || (sess.substituteCoach && sess.coachId === selectedLeave.coachId));
                   const showCandidates = !isAssigned || Boolean(showReassignFor[sess.id]);
                   return (
                     <article key={sess.id} style={{ border: '1px solid #e5ede7', borderRadius: 10, padding: 16 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
                         <div>
-                          <strong style={{ fontSize: '1rem' }}>{sess.batch.name}</strong>
+                          <strong style={{ fontSize: '1rem' }}>{sess.batch?.name}</strong>
                           <div style={{ color: '#5d7465', fontSize: '0.875rem', marginTop: 2 }}>
                             {formatIstDateTime(sess.scheduledStart)} – {formatIstTime(sess.scheduledEnd)} IST
                           </div>
@@ -431,7 +497,7 @@ export default function AdminAttendanceLeavePage() {
                             </div>
                           )}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           {isAssigned ? (
                             <>
                               <span className="session-tag done" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -441,11 +507,33 @@ export default function AdminAttendanceLeavePage() {
                                 type="button"
                                 className="admin-action-secondary"
                                 style={{ height: 32, padding: '0 10px', fontSize: '0.78rem' }}
+                                disabled={assigningId === sess.id}
                                 onClick={() => setShowReassignFor((p) => ({ ...p, [sess.id]: !p[sess.id] }))}
                               >
                                 {showReassignFor[sess.id] ? 'Hide options' : 'Change substitute'}
                               </button>
+                              <button
+                                type="button"
+                                disabled={assigningId === sess.id}
+                                onClick={() => handleCancelAssignment(sess.id)}
+                                style={{
+                                  height: 32,
+                                  padding: '0 10px',
+                                  fontSize: '0.78rem',
+                                  border: '1px solid #e5c9c5',
+                                  background: '#fff6f5',
+                                  color: '#a82e22',
+                                  borderRadius: 8,
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {assigningId === sess.id ? 'Updating…' : 'Cancel assignment'}
+                              </button>
                             </>
+                          ) : subNeedsReplacement ? (
+                            <span className="session-tag live">
+                              Previous sub ({sess.substituteCoach?.firstName} {sess.substituteCoach?.lastName}) is on leave — needs replacement
+                            </span>
                           ) : (
                             <span className="session-tag live">Awaiting substitute</span>
                           )}
@@ -455,7 +543,9 @@ export default function AdminAttendanceLeavePage() {
                       {showCandidates && (
                         sess.suggestions.length === 0 ? (
                           <div style={{ color: '#a82e22', fontSize: '0.875rem', background: '#fff5f4', padding: '10px 12px', borderRadius: 8 }}>
-                            No eligible substitute coach is available for this time slot (all active coaches are either on leave or booked).
+                            {sess.excludedSummary?.totalCandidates === 0
+                              ? 'No other active coaches are available in the academy to substitute for this session.'
+                              : 'No eligible substitute coach is available for this time slot (all active coaches are either on approved leave or already booked).'}
                           </div>
                         ) : (
                           <div style={{ display: 'grid', gap: 10 }}>
@@ -496,7 +586,7 @@ export default function AdminAttendanceLeavePage() {
                                     className="admin-action"
                                     style={{ height: 34, padding: '0 12px', fontSize: '0.8125rem' }}
                                     disabled={assigningId === sess.id}
-                                    onClick={() => handleAssignSubstitute(sess.id, sug.coachId)}
+                                    onClick={() => handleAssignSubstitute(sess.id, sug.coachId, sess.substituteCoachId ?? null)}
                                   >
                                     {assigningId === sess.id ? 'Assigning…' : 'Assign Substitute'}
                                   </button>
@@ -523,7 +613,7 @@ export default function AdminAttendanceLeavePage() {
                                   className="admin-action"
                                   style={{ height: 38 }}
                                   disabled={!manualChoice[sess.id] || assigningId === sess.id}
-                                  onClick={() => handleAssignSubstitute(sess.id, manualChoice[sess.id])}
+                                  onClick={() => handleAssignSubstitute(sess.id, manualChoice[sess.id], sess.substituteCoachId ?? null)}
                                 >
                                   Assign selected
                                 </button>

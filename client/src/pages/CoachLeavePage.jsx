@@ -209,7 +209,9 @@ export default function CoachLeavePage() {
                       {reqItem.affectedSessions?.length > 0 && (
                         <div style={{ marginTop: 8, fontSize: '0.8125rem', color: '#5d7465' }}>
                           <strong>Affected sessions ({reqItem.affectedSessions.length}):</strong>{' '}
-                          {reqItem.affectedSessions.map((s) => `${s.batch?.name} (${formatIstDateTime(s.scheduledStart)})`).join(', ')}
+                          {reqItem.affectedSessions
+                            .map((s) => `${s.batch?.name} (${formatIstDateTime(s.scheduledStart)})${s.substituteCoach && s.coachId !== reqItem.coachId ? ` — Sub: ${s.substituteCoach.firstName} ${s.substituteCoach.lastName}` : ''}`)
+                            .join(', ')}
                         </div>
                       )}
                       {reqItem.reviewNote && (

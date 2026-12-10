@@ -399,7 +399,7 @@ export function createPayrollRouter(prisma) {
       const result = await prisma.$transaction(async (tx) => {
         const payroll = await tx.payroll.findUnique({
           where: { id: req.params.id },
-          include: { coach: { select: { id: true, userId: true, firstName: true, lastName: true } } },
+          include: { coach: true },
         });
         if (!payroll) {
           throw { status: 404, code: 'NOT_FOUND', message: 'Payroll statement not found.' };
@@ -411,10 +411,41 @@ export function createPayrollRouter(prisma) {
           throw { status: 400, code: 'VOID_PAYROLL', message: 'Cannot pay a voided payroll statement.' };
         }
 
+        let grossAmount = Number(payroll.grossAmount);
+        let netAmount = Number(payroll.netAmount);
+        let nextType = payroll.type;
+        let nextSnapshot = payroll.snapshot;
+
+        if (typeof tx.session?.findMany === 'function' && payroll.coach) {
+          const monthKey = new Date(payroll.periodStart).toISOString().slice(0, 7);
+          const bounds = getIstMonthBounds(monthKey);
+          const calc = await calculateCoachPayrollData(tx, payroll.coach, bounds);
+          const adjustments = Number(payroll.adjustments ?? 0);
+          grossAmount = calc.grossAmount;
+          netAmount = Math.max(0, grossAmount + adjustments);
+          nextType = calc.type;
+          const prevSnap = typeof payroll.snapshot === 'object' && payroll.snapshot !== null ? payroll.snapshot : {};
+          nextSnapshot = {
+            ...prevSnap,
+            rateAmount: calc.rateAmount,
+            rateConfigured: calc.rateConfigured,
+            completedSessions: calc.completedSessions,
+            regularSessions: calc.regularSessions,
+            substituteSessions: calc.substituteSessions,
+            baseSalary: calc.baseSalary,
+            regularEarnings: calc.regularEarnings,
+            substituteEarnings: calc.substituteEarnings,
+          };
+        }
+
         const now = new Date();
         const updated = await tx.payroll.update({
           where: { id: payroll.id },
           data: {
+            type: nextType,
+            grossAmount,
+            netAmount,
+            snapshot: nextSnapshot,
             status: 'PAID',
             paidAt: now,
             paidById: req.auth.sub,
@@ -424,7 +455,7 @@ export function createPayrollRouter(prisma) {
         const payment = await tx.coachPayment.create({
           data: {
             payrollId: payroll.id,
-            amount: payroll.netAmount,
+            amount: netAmount,
             method: parsed.data.method,
             reference: parsed.data.reference || null,
             paidAt: now,
@@ -437,7 +468,7 @@ export function createPayrollRouter(prisma) {
             action: 'PAYROLL_PAID',
             entityType: 'Payroll',
             entityId: payroll.id,
-            details: { amount: Number(payroll.netAmount), method: parsed.data.method },
+            details: { amount: netAmount, method: parsed.data.method },
           },
         });
 

@@ -42,6 +42,9 @@ export default function CoachSchedulePage() {
 
   useEffect(() => {
     loadSessions();
+    const onFocus = () => loadSessions();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
 
   async function openSessionModal(session) {
@@ -172,7 +175,7 @@ export default function CoachSchedulePage() {
   const isSessionToday = activeSession ? getIstDateKey(activeSession.scheduledStart) === getIstDateKey() : false;
   const canMarkComplete =
     Boolean(activeSession) &&
-    activeSession.status === 'SCHEDULED' &&
+    ['SCHEDULED', 'RESCHEDULED'].includes(activeSession.status) &&
     sessionHasStarted &&
     coachCheckedIn &&
     (players.length === 0 || attendanceSaved);
@@ -266,7 +269,7 @@ export default function CoachSchedulePage() {
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    {s.status === 'SCHEDULED' ? (
+                    {['SCHEDULED', 'RESCHEDULED'].includes(s.status) ? (
                       <button
                         type="button"
                         className="admin-action"
@@ -360,7 +363,7 @@ export default function CoachSchedulePage() {
               <p style={{ padding: 16, color: '#6b8273' }}>Loading session details…</p>
             ) : (
               <div style={{ display: 'grid', gap: 16, paddingTop: 8 }}>
-                {activeSession.status === 'SCHEDULED' && (
+                {['SCHEDULED', 'RESCHEDULED'].includes(activeSession.status) && (
                   <>
                     {!coachCheckedIn && (
                       <div style={{ padding: 12, background: '#fff8e6', border: '1px solid #f0d78c', borderRadius: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -457,7 +460,7 @@ export default function CoachSchedulePage() {
                   <button type="button" className="admin-action-secondary" onClick={() => setActiveSession(null)}>
                     Close
                   </button>
-                  {activeSession.status === 'SCHEDULED' && (
+                  {['SCHEDULED', 'RESCHEDULED'].includes(activeSession.status) && (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       {players.length > 0 && (
                         <button

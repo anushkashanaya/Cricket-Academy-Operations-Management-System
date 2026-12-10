@@ -314,20 +314,22 @@ export function createSessionsRouter(prisma) {
         if (existing.status === 'CANCELLED') {
           return res.status(400).json({ error: { code: 'SESSION_CANCELLED', message: 'Cannot complete a cancelled session.' } });
         }
-        if (existing.status !== 'SCHEDULED') {
-          return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Only SCHEDULED sessions can be marked as completed.' } });
+        if (!['SCHEDULED', 'RESCHEDULED'].includes(existing.status)) {
+          return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Only scheduled or rescheduled sessions can be marked as completed.' } });
         }
         if (new Date(existing.scheduledStart) > new Date()) {
           return res.status(400).json({ error: { code: 'FUTURE_SESSION', message: 'Cannot complete a session before its scheduled start time.' } });
         }
         const { startUtc, endUtc } = getIstDayBounds(new Date(existing.scheduledStart));
-        const checkIn = await prisma.coachAttendance.findFirst({
-          where: {
-            coachId: existing.coachId,
-            checkInAt: { gte: startUtc, lte: endUtc },
-          },
-          select: { id: true },
-        });
+        const checkIn = existing.coachId
+          ? await prisma.coachAttendance.findFirst({
+              where: {
+                coachId: existing.coachId,
+                checkInAt: { gte: startUtc, lte: endUtc },
+              },
+              select: { id: true },
+            })
+          : null;
         if (!checkIn) {
           return res.status(400).json({ error: { code: 'CHECKIN_REQUIRED', message: 'Coach must check in before completing this session.' } });
         }
@@ -370,8 +372,17 @@ export function createSessionsRouter(prisma) {
       }
 
       const data = {};
+      const coachChanged = req.auth.role === 'ADMIN' && parsed.data.coachId !== undefined && parsed.data.coachId !== existing.coachId;
       if (req.auth.role === 'ADMIN') {
-        if (parsed.data.coachId !== undefined) data.coachId = parsed.data.coachId;
+        if (parsed.data.coachId !== undefined) {
+          data.coachId = parsed.data.coachId;
+          if (coachChanged && (existing.substituteCoachId || existing.originalCoachId)) {
+            data.originalCoachId = null;
+            data.substituteCoachId = null;
+            data.substituteAssignedAt = null;
+            data.substituteAssignedById = null;
+          }
+        }
         if (parsed.data.scheduledStart) data.scheduledStart = nextStart;
         if (parsed.data.scheduledEnd) data.scheduledEnd = nextEnd;
         if (parsed.data.cancellationReason !== undefined) data.cancellationReason = parsed.data.cancellationReason;
@@ -395,11 +406,19 @@ export function createSessionsRouter(prisma) {
         },
       });
 
+      if (coachChanged && existing.substituteCoachId && existing.coach?.userId) {
+        await createNotification(prisma, {
+          userId: existing.coach.userId,
+          title: 'Substitute assignment updated',
+          body: `Your substitute assignment for ${session.batch.name} (${session.scheduledStart.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST) was reassigned by admin.`,
+        });
+      }
+
       if (['CANCELLED', 'RESCHEDULED'].includes(session.status) && session.coach?.userId) {
         await createNotification(prisma, {
           userId: session.coach.userId,
           title: `Session ${session.status.toLowerCase()}`,
-          body: `${session.batch.name} (${session.scheduledStart.toLocaleString()}) was ${session.status.toLowerCase()}.`,
+          body: `${session.batch.name} (${session.scheduledStart.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST) was ${session.status.toLowerCase()}.`,
         });
       }
 

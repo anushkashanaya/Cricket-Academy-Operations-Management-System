@@ -18,6 +18,7 @@ const reviewLeaveSchema = z.object({
 
 const assignSubstituteSchema = z.object({
   substituteCoachId: z.string().trim().min(1, 'Select a substitute coach.'),
+  expectedSubstituteCoachId: z.string().trim().nullable().optional(),
 });
 
 function parseDateRange(startsAtStr, endsAtStr) {
@@ -59,7 +60,8 @@ export function createLeaveRouter(prisma) {
           const affectedSessions = await prisma.session.findMany({
             where: {
               OR: [{ coachId: lr.coachId }, { originalCoachId: lr.coachId }],
-              scheduledStart: { gte: lr.startsAt, lte: lr.endsAt },
+              scheduledStart: { lte: lr.endsAt },
+              scheduledEnd: { gte: lr.startsAt },
               status: { in: ['SCHEDULED', 'RESCHEDULED'] },
             },
             include: {
@@ -123,7 +125,8 @@ export function createLeaveRouter(prisma) {
       const affectedSessions = await prisma.session.findMany({
         where: {
           coachId: coach.id,
-          scheduledStart: { gte: start, lte: end },
+          scheduledStart: { lte: end },
+          scheduledEnd: { gte: start },
           status: { in: ['SCHEDULED', 'RESCHEDULED'] },
         },
         include: {
@@ -195,7 +198,8 @@ export function createLeaveRouter(prisma) {
           const affectedSessions = await prisma.session.findMany({
             where: {
               OR: [{ coachId: lr.coachId }, { originalCoachId: lr.coachId }],
-              scheduledStart: { gte: lr.startsAt, lte: lr.endsAt },
+              scheduledStart: { lte: lr.endsAt },
+              scheduledEnd: { gte: lr.startsAt },
               status: { in: ['SCHEDULED', 'RESCHEDULED'] },
             },
             include: {
@@ -206,7 +210,7 @@ export function createLeaveRouter(prisma) {
             orderBy: { scheduledStart: 'asc' },
           });
           const awaitingSubstituteCount = affectedSessions.filter(
-            (s) => s.coachId === lr.coachId && !s.substituteCoachId
+            (s) => s.coachId === lr.coachId
           ).length;
 
           return {
@@ -269,7 +273,7 @@ export function createLeaveRouter(prisma) {
         await createNotification(prisma, {
           userId: existing.coach.userId,
           title: `Leave request ${parsed.data.status.toLowerCase()}`,
-          body: `Your leave request (${existing.startsAt.toLocaleDateString()} – ${existing.endsAt.toLocaleDateString()}) was ${parsed.data.status.toLowerCase()}.${parsed.data.reviewNote ? ` Remark: ${parsed.data.reviewNote}` : ''}`,
+          body: `Your leave request (${existing.startsAt.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })} – ${existing.endsAt.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}) was ${parsed.data.status.toLowerCase()}.${parsed.data.reviewNote ? ` Remark: ${parsed.data.reviewNote}` : ''}`,
         });
       }
 
@@ -300,7 +304,8 @@ export function createLeaveRouter(prisma) {
       const sessions = await prisma.session.findMany({
         where: {
           OR: [{ coachId: leave.coachId }, { originalCoachId: leave.coachId }],
-          scheduledStart: { gte: leave.startsAt, lte: leave.endsAt },
+          scheduledStart: { lte: leave.endsAt },
+          scheduledEnd: { gte: leave.startsAt },
           status: { in: ['SCHEDULED', 'RESCHEDULED'] },
         },
         include: {
@@ -330,13 +335,34 @@ export function createLeaveRouter(prisma) {
           const weekEnd = new Date(dayEnd.getTime() + 3 * 86400000);
 
           const eligible = [];
-          const excludedSummary = { onLeave: 0, timeClash: 0 };
+          const excludedSummary = { onLeave: 0, timeClash: 0, totalCandidates: 0 };
+
+          // Check if an assigned substitute is themselves on approved leave
+          let substituteOnLeave = false;
+          if (session.substituteCoachId && session.coachId && session.coachId !== leave.coachId) {
+            const subLeave = await prisma.leaveRequest.findFirst({
+              where: {
+                coachId: session.coachId,
+                status: 'APPROVED',
+                startsAt: { lte: session.scheduledEnd },
+                endsAt: { gte: session.scheduledStart },
+              },
+              select: { id: true },
+            });
+            substituteOnLeave = Boolean(subLeave);
+          }
 
           for (const candidate of activeCoaches) {
-            if (session.substituteCoachId && candidate.id === session.substituteCoachId) {
+            if (
+              candidate.id === session.coachId ||
+              (session.originalCoachId && candidate.id === session.originalCoachId) ||
+              (session.substituteCoachId && candidate.id === session.substituteCoachId)
+            ) {
               continue;
             }
-            // 1. Check approved leave covering session date
+            excludedSummary.totalCandidates += 1;
+
+            // 1. Check approved leave covering session window
             const onLeave = await prisma.leaveRequest.findFirst({
               where: {
                 coachId: candidate.id,
@@ -354,7 +380,7 @@ export function createLeaveRouter(prisma) {
             // 2. Check overlapping session at the same time
             const overlap = await prisma.session.findFirst({
               where: {
-                coachId: candidate.id,
+                OR: [{ coachId: candidate.id }, { substituteCoachId: candidate.id }],
                 id: { not: session.id },
                 status: { in: ['SCHEDULED', 'RESCHEDULED', 'COMPLETED'] },
                 scheduledStart: { lt: session.scheduledEnd },
@@ -419,7 +445,8 @@ export function createLeaveRouter(prisma) {
 
           return {
             ...session,
-            needsSubstitute: session.coachId === leave.coachId && !session.substituteCoachId,
+            substituteOnLeave,
+            needsSubstitute: session.coachId === leave.coachId || substituteOnLeave,
             suggestions: eligible,
             excludedSummary,
           };
@@ -439,9 +466,15 @@ export function createLeaveRouter(prisma) {
         return res.status(400).json({ error: { code: 'INVALID_INPUT', message: parsed.error.issues[0]?.message ?? 'Invalid substitute.' } });
       }
 
-      const { substituteCoachId } = parsed.data;
+      const { substituteCoachId, expectedSubstituteCoachId } = parsed.data;
 
       const result = await prisma.$transaction(async (tx) => {
+        // Acquire row locks in consistent order (Session -> Coach) when backed by MySQL
+        if (typeof tx.$queryRaw === 'function') {
+          await tx.$queryRaw`SELECT id FROM Session WHERE id = ${req.params.sessionId} FOR UPDATE`;
+          await tx.$queryRaw`SELECT id FROM Coach WHERE id = ${substituteCoachId} FOR UPDATE`;
+        }
+
         const session = await tx.session.findUnique({
           where: { id: req.params.sessionId },
           include: { batch: { select: { name: true } } },
@@ -452,20 +485,31 @@ export function createLeaveRouter(prisma) {
         if (!['SCHEDULED', 'RESCHEDULED'].includes(session.status)) {
           throw { status: 400, code: 'INVALID_SESSION_STATUS', message: 'Only scheduled or rescheduled sessions can be assigned a substitute.' };
         }
+        if (!session.coachId && !session.originalCoachId) {
+          throw { status: 400, code: 'NO_ORIGINAL_COACH', message: 'Cannot assign a substitute to an unassigned session.' };
+        }
+        if (expectedSubstituteCoachId !== undefined && (session.substituteCoachId ?? null) !== expectedSubstituteCoachId) {
+          throw {
+            status: 409,
+            code: 'STALE_ASSIGNMENT',
+            message: 'This session’s substitute assignment was updated by another administrator. Recommendations have been refreshed.',
+          };
+        }
 
         const originalCoachId = session.originalCoachId ?? session.coachId;
-        if (substituteCoachId === originalCoachId) {
-          throw { status: 400, code: 'INVALID_SUBSTITUTE', message: 'Substitute coach must be different from the original coach.' };
-        }
         if (session.substituteCoachId === substituteCoachId) {
           throw { status: 409, code: 'ALREADY_ASSIGNED', message: 'This substitute coach is already assigned to this session.' };
         }
+        if (substituteCoachId === originalCoachId || substituteCoachId === session.coachId) {
+          throw { status: 400, code: 'INVALID_SUBSTITUTE', message: 'Substitute coach must be different from the original coach.' };
+        }
 
+        const leaveCoachIds = Array.from(new Set([session.coachId, originalCoachId].filter(Boolean)));
         const approvedLeave = await tx.leaveRequest.findFirst({
           where: {
-            coachId: originalCoachId,
+            coachId: leaveCoachIds.length === 1 ? leaveCoachIds[0] : { in: leaveCoachIds },
             status: 'APPROVED',
-            startsAt: { lte: session.scheduledStart },
+            startsAt: { lte: session.scheduledEnd },
             endsAt: { gte: session.scheduledStart },
           },
         });
@@ -497,7 +541,7 @@ export function createLeaveRouter(prisma) {
         // Recheck overlapping session (prevent double-booking)
         const overlap = await tx.session.findFirst({
           where: {
-            coachId: substituteCoachId,
+            OR: [{ coachId: substituteCoachId }, { substituteCoachId }],
             id: { not: session.id },
             status: { in: ['SCHEDULED', 'RESCHEDULED', 'COMPLETED'] },
             scheduledStart: { lt: session.scheduledEnd },
@@ -508,10 +552,11 @@ export function createLeaveRouter(prisma) {
           throw { status: 409, code: 'DOUBLE_BOOKING', message: 'Selected coach already has another session at this time.' };
         }
 
+        const previousSubstituteCoachId = session.substituteCoachId;
         const updatedSession = await tx.session.update({
           where: { id: session.id },
           data: {
-            originalCoachId: session.originalCoachId ?? session.coachId,
+            originalCoachId,
             coachId: substituteCoachId,
             substituteCoachId,
             substituteAssignedAt: new Date(),
@@ -534,12 +579,13 @@ export function createLeaveRouter(prisma) {
             details: {
               originalCoachId: updatedSession.originalCoachId,
               substituteCoachId,
+              previousSubstituteCoachId: previousSubstituteCoachId ?? null,
             },
           },
         });
 
-        return { updatedSession, subCoach };
-      });
+        return { updatedSession, subCoach, previousSubstituteCoachId };
+      }, { isolationLevel: 'ReadCommitted' });
 
       if (result.subCoach.userId) {
         await createNotification(prisma, {
@@ -547,6 +593,20 @@ export function createLeaveRouter(prisma) {
           title: 'Substitute session assigned',
           body: `You have been assigned as substitute for ${result.updatedSession.batch.name} on ${result.updatedSession.scheduledStart.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST.`,
         });
+      }
+
+      if (result.previousSubstituteCoachId && result.previousSubstituteCoachId !== substituteCoachId) {
+        const prevSub = await prisma.coach.findUnique({
+          where: { id: result.previousSubstituteCoachId },
+          select: { userId: true },
+        });
+        if (prevSub?.userId) {
+          await createNotification(prisma, {
+            userId: prevSub.userId,
+            title: 'Substitute assignment changed',
+            body: `You are no longer assigned as substitute for ${result.updatedSession.batch.name} on ${result.updatedSession.scheduledStart.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST.`,
+          });
+        }
       }
 
       if (result.updatedSession.originalCoachId) {
@@ -561,6 +621,84 @@ export function createLeaveRouter(prisma) {
             body: `${result.subCoach.firstName} ${result.subCoach.lastName} will cover ${result.updatedSession.batch.name} while you are on leave.`,
           });
         }
+      }
+
+      res.json({ session: result.updatedSession });
+    } catch (err) {
+      if (err?.status) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      next(err);
+    }
+  });
+
+  router.delete('/sessions/:sessionId/assign-substitute', requireRole('ADMIN'), async (req, res, next) => {
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        if (typeof tx.$queryRaw === 'function') {
+          await tx.$queryRaw`SELECT id FROM Session WHERE id = ${req.params.sessionId} FOR UPDATE`;
+        }
+
+        const session = await tx.session.findUnique({
+          where: { id: req.params.sessionId },
+          include: { batch: { select: { name: true } } },
+        });
+        if (!session) {
+          throw { status: 404, code: 'SESSION_NOT_FOUND', message: 'Session not found.' };
+        }
+        if (!['SCHEDULED', 'RESCHEDULED'].includes(session.status)) {
+          throw { status: 400, code: 'INVALID_SESSION_STATUS', message: 'Cannot remove substitute from a completed or cancelled session.' };
+        }
+        if (!session.substituteCoachId || !session.originalCoachId) {
+          throw { status: 400, code: 'NO_SUBSTITUTE_ASSIGNED', message: 'No substitute coach is currently assigned to this session.' };
+        }
+
+        const removedSubstituteCoachId = session.substituteCoachId;
+        const restoredCoachId = session.originalCoachId;
+
+        const updatedSession = await tx.session.update({
+          where: { id: session.id },
+          data: {
+            coachId: restoredCoachId,
+            originalCoachId: null,
+            substituteCoachId: null,
+            substituteAssignedAt: null,
+            substituteAssignedById: null,
+          },
+          include: {
+            batch: { select: { name: true } },
+            coach: { select: { id: true, firstName: true, lastName: true } },
+            originalCoach: { select: { id: true, firstName: true, lastName: true } },
+            substituteCoach: { select: { id: true, firstName: true, lastName: true } },
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorId: req.auth.sub,
+            action: 'UNASSIGN_SUBSTITUTE',
+            entityType: 'Session',
+            entityId: session.id,
+            details: {
+              restoredCoachId,
+              removedSubstituteCoachId,
+            },
+          },
+        });
+
+        return { updatedSession, removedSubstituteCoachId };
+      }, { isolationLevel: 'ReadCommitted' });
+
+      const removedSub = await prisma.coach.findUnique({
+        where: { id: result.removedSubstituteCoachId },
+        select: { userId: true },
+      });
+      if (removedSub?.userId) {
+        await createNotification(prisma, {
+          userId: removedSub.userId,
+          title: 'Substitute assignment cancelled',
+          body: `Your substitute assignment for ${result.updatedSession.batch.name} on ${result.updatedSession.scheduledStart.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST was cancelled.`,
+        });
       }
 
       res.json({ session: result.updatedSession });
